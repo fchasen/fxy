@@ -1,44 +1,33 @@
 [package]
-name = "worktree"
-version = "0.5.1"
+name = "moztree"
+version = "0.1.0"
 edition = "2024"
-description = "A powerful CLI tool for managing git worktrees with enhanced features including centralized storage, automatic config file synchronization, and intelligent branch management"
+description = "Git worktree management for Firefox development: switch/jump/patch/mach helpers layered on top of the worktree crate"
 license = "MIT"
-repository = "https://github.com/cafreeman/worktree"
-homepage = "https://github.com/cafreeman/worktree"
-documentation = "https://github.com/cafreeman/worktree#readme"
 readme = "README.md"
-keywords = ["git", "worktree", "cli", "development", "branch"]
+keywords = ["git", "worktree", "firefox", "mozilla", "mach"]
 categories = ["command-line-utilities", "development-tools"]
-authors = ["Chris Freeman <cfreeman.code@gmail.com>"]
-exclude = [
-    "/.claude/",
-    "/.codanna/",
-    "/.codannaignore",
-    "/.cursor/",
-    "/.fastembed_cache/",
-    "/.github/",
-    "/tests/",
-    "/.gitignore",
-    "/release.toml",
-    "/CLAUDE.md",
-    "/SHELL_INTEGRATION.md",
-]
+authors = ["Fred Chasen <fchasen@mozilla.com>"]
 
 [[bin]]
-name = "worktree-bin"
+name = "moztree-bin"
 path = "src/main.rs"
 
 [dependencies]
+worktree = { git = "https://github.com/cafreeman/worktree.git", rev = "3a0a6e7f61c96e47647468908119005e1e765417" }
+libc = "0.2"
 clap = { version = "4.4", features = ["derive", "env", "color"] }
 clap_complete = "4.4"
 git2 = "0.20"
 serde = { version = "1.0", features = ["derive"] }
-toml = "0.9"
 dirs = "6.0"
 anyhow = "1.0"
-glob = "0.3"
-inquire = "0.9"
+ratatui = "0.29"
+crossterm = "0.28"
+ureq = { version = "3", features = ["json", "rustls"] }
+serde_json = "1"
+tui-markdown = { version = "=0.3.6", default-features = false }
+indicatif = "0.18"
 
 [dev-dependencies]
 tempfile = "3.8"
@@ -50,28 +39,23 @@ assert_cmd = "2.0"
 test-support = { path = "tests/test-support" }
 
 [lints.clippy]
-# Deny common footguns that can cause runtime panics
 unwrap_used = "deny"
 expect_used = "warn"
 panic = "deny"
 todo = "warn"
 unimplemented = "warn"
 
-# Performance and efficiency
 inefficient_to_string = "warn"
 clone_on_ref_ptr = "warn"
 large_enum_variant = "warn"
 
-# Code quality and style
 redundant_closure_for_method_calls = "warn"
 manual_let_else = "warn"
 unnecessary_wraps = "warn"
 unused_self = "warn"
 
-# Documentation
-missing_docs_in_private_items = "allow" # Can be strict, but often too noisy
+missing_docs_in_private_items = "allow"
 missing_errors_doc = "warn"
 
-# Pedantic lints (selective)
 must_use_candidate = "warn"
 needless_pass_by_value = "warn"
