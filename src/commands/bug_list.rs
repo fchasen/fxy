@@ -22,8 +22,9 @@ use ratatui::widgets::{Paragraph, Wrap};
 
 use crate::bugzilla::{Bug, BugzillaClient, Comment};
 use crate::commands::browser::{
-    LocalState, TICK_RATE, TerminalGuard, WorktreeRow, collect_worktree_rows, detail_block,
-    draw_list_pane_with_search, empty_list_line, loading_line, styled_key,
+    FOXY_BADGE_WIDTH, FOXY_MAGENTA, FOXY_ORANGE, FOXY_ORANGE_MUTED, LocalState, TICK_RATE,
+    TerminalGuard, WorktreeRow, collect_worktree_rows, detail_block, draw_list_pane_with_search,
+    empty_list_line, foxy_badge_spans, loading_line, styled_key,
 };
 use crate::markdown;
 use crate::storage_ctx::StorageCtx;
@@ -536,7 +537,7 @@ fn draw_tab_bar(frame: &mut ratatui::Frame, area: Rect, active: TabKind, repo_na
         let style = if is_active {
             Style::default()
                 .fg(Color::Black)
-                .bg(Color::Cyan)
+                .bg(FOXY_ORANGE_MUTED)
                 .add_modifier(Modifier::BOLD)
         } else {
             Style::default().fg(Color::DarkGray)
@@ -548,7 +549,12 @@ fn draw_tab_bar(frame: &mut ratatui::Frame, area: Rect, active: TabKind, repo_na
         format!("· {}", repo_name),
         Style::default().fg(Color::DarkGray),
     ));
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+    let chunks = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Min(0), Constraint::Length(FOXY_BADGE_WIDTH)])
+        .split(area);
+    frame.render_widget(Paragraph::new(Line::from(spans)), chunks[0]);
+    frame.render_widget(Paragraph::new(Line::from(foxy_badge_spans())), chunks[1]);
 }
 
 fn draw_footer(frame: &mut ratatui::Frame, area: Rect) {
@@ -627,7 +633,7 @@ pub(crate) fn render_bug_row(bug: &Bug, local: Option<LocalState>, selected: boo
     spans.push(Span::styled(dot_glyph, Style::default().fg(dot_color)));
     spans.push(Span::raw(" "));
     let mut id_style = Style::default()
-        .fg(Color::Magenta)
+        .fg(FOXY_MAGENTA)
         .add_modifier(Modifier::BOLD);
     if selected {
         id_style = id_style.add_modifier(Modifier::UNDERLINED);
@@ -664,7 +670,7 @@ pub(crate) fn draw_bug_detail(
             Span::styled(
                 format!("#{}", bug.id),
                 Style::default()
-                    .fg(Color::Magenta)
+                    .fg(FOXY_MAGENTA)
                     .add_modifier(Modifier::BOLD),
             ),
         ]),
@@ -676,10 +682,13 @@ pub(crate) fn draw_bug_detail(
     if !bug.product.is_empty() || !bug.component.is_empty() {
         lines.push(Line::from(vec![
             Span::styled("Product  ", Style::default().fg(Color::DarkGray)),
-            Span::raw(bug.product.clone()),
+            Span::styled(
+                bug.product.clone(),
+                Style::default().fg(Color::DarkGray),
+            ),
             Span::styled(
                 format!(" · {}", bug.component),
-                Style::default().fg(Color::DarkGray),
+                Style::default().fg(Color::White),
             ),
         ]));
     }
@@ -748,7 +757,7 @@ pub(crate) fn inner_width_for(area: Rect) -> u16 {
 pub(crate) fn focused_detail_block(focused: bool) -> ratatui::widgets::Block<'static> {
     let mut block = detail_block();
     if focused {
-        block = block.border_style(Style::default().fg(Color::Cyan));
+        block = block.border_style(Style::default().fg(FOXY_ORANGE));
     }
     block
 }
@@ -816,14 +825,14 @@ fn push_comment_header(lines: &mut Vec<Line<'static>>, c: &Comment) {
         Span::styled(
             "Description",
             Style::default()
-                .fg(Color::Cyan)
+                .fg(Color::White)
                 .add_modifier(Modifier::BOLD),
         )
     } else {
         Span::styled(
             format!("#{}", c.count),
             Style::default()
-                .fg(Color::Magenta)
+                .fg(FOXY_MAGENTA)
                 .add_modifier(Modifier::BOLD),
         )
     };
@@ -889,7 +898,7 @@ fn plural(n: usize) -> &'static str {
 pub(crate) fn bug_status_style(status: &str) -> Style {
     match status {
         "NEW" => Style::default().fg(Color::Yellow),
-        "ASSIGNED" => Style::default().fg(Color::Cyan),
+        "ASSIGNED" => Style::default().fg(Color::Gray),
         "REOPENED" => Style::default().fg(Color::Red),
         "UNCONFIRMED" => Style::default().fg(Color::DarkGray),
         _ => Style::default().fg(Color::White),

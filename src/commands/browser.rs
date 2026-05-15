@@ -46,6 +46,15 @@ pub(crate) const SPINNER_FRAMES: [&str; 10] =
     ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 pub(crate) const TICK_RATE: Duration = Duration::from_millis(120);
 
+pub(crate) const FOXY_ORANGE: Color = Color::Rgb(0xFF, 0x7A, 0x00);
+pub(crate) const FOXY_ORANGE_MUTED: Color = Color::Rgb(0xB2, 0x55, 0x00);
+pub(crate) const FOXY_MAGENTA: Color = Color::Rgb(0xA0, 0x0E, 0x55);
+pub(crate) const FOXY_BADGE_WIDTH: u16 = 4;
+
+pub(crate) fn foxy_badge_spans() -> Vec<Span<'static>> {
+    vec![Span::raw(" 🦊 ")]
+}
+
 // ─── Public surface ──────────────────────────────────────────────────────────
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -401,15 +410,13 @@ impl ListItem<'_> {
                 if !row.exists {
                     Style::default().fg(Color::DarkGray)
                 } else if row.is_root {
-                    Style::default()
-                        .fg(Color::Yellow)
-                        .add_modifier(Modifier::BOLD)
+                    Style::default().fg(Color::White)
                 } else {
                     Style::default().fg(Color::White)
                 }
             }
             ListItem::Revision { .. } => Style::default()
-                .fg(Color::Magenta)
+                .fg(FOXY_MAGENTA)
                 .add_modifier(Modifier::BOLD),
         };
         if selected {
@@ -432,7 +439,7 @@ impl ListItem<'_> {
     }
     fn status_dot(&self) -> Option<Span<'static>> {
         let (glyph, color) = match self {
-            ListItem::Worktree(row) if row.is_root => ("■", Color::Cyan),
+            ListItem::Worktree(row) if row.is_root => ("■", Color::White),
             ListItem::Worktree(row) => ("●", LocalState::from_row(row).color()),
             ListItem::Revision { local: Some(state), .. } => ("●", state.color()),
             _ => return None,
@@ -1480,7 +1487,7 @@ fn draw_tab_bar(
         let style = if is_active {
             Style::default()
                 .fg(Color::Black)
-                .bg(Color::Cyan)
+                .bg(FOXY_ORANGE_MUTED)
                 .add_modifier(Modifier::BOLD)
         } else {
             Style::default().fg(Color::DarkGray)
@@ -1492,7 +1499,12 @@ fn draw_tab_bar(
         format!("· {}", repo_name),
         Style::default().fg(Color::DarkGray),
     ));
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+    let chunks = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Min(0), Constraint::Length(FOXY_BADGE_WIDTH)])
+        .split(area);
+    frame.render_widget(Paragraph::new(Line::from(spans)), chunks[0]);
+    frame.render_widget(Paragraph::new(Line::from(foxy_badge_spans())), chunks[1]);
 }
 
 fn draw_footer(
@@ -1531,7 +1543,7 @@ fn draw_footer(
 pub(crate) fn styled_key(label: &str) -> Span<'static> {
     Span::styled(
         label.to_string(),
-        Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+        Style::default().fg(Color::White).add_modifier(Modifier::BOLD),
     )
 }
 
@@ -1760,7 +1772,7 @@ pub(crate) fn draw_list_pane_with_search(
     item_count: u16,
     focused: bool,
 ) {
-    let border_color = if focused { Color::Cyan } else { Color::DarkGray };
+    let border_color = if focused { FOXY_ORANGE } else { Color::DarkGray };
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(Style::default().fg(border_color));
@@ -1781,7 +1793,7 @@ pub(crate) fn draw_list_pane_with_search(
         .split(inner);
 
     let search_line = Line::from(vec![
-        Span::styled(" 🔍 ", Style::default().fg(Color::Cyan)),
+        Span::styled(" \u{f002} ", Style::default().fg(FOXY_ORANGE)),
         Span::styled(
             filter.to_string(),
             Style::default().fg(Color::White).add_modifier(Modifier::BOLD),
@@ -1789,7 +1801,7 @@ pub(crate) fn draw_list_pane_with_search(
         Span::styled(
             "▏",
             Style::default()
-                .fg(Color::Cyan)
+                .fg(FOXY_ORANGE)
                 .add_modifier(Modifier::SLOW_BLINK),
         ),
     ]);
@@ -1825,7 +1837,7 @@ pub(crate) fn empty_list_line(no_data: bool, no_data_text: &str) -> Line<'static
 pub(crate) fn loading_line(text: &str, spinner_tick: usize) -> Line<'static> {
     let spinner = SPINNER_FRAMES[spinner_tick % SPINNER_FRAMES.len()];
     Line::from(vec![
-        Span::styled(spinner.to_string(), Style::default().fg(Color::Cyan)),
+        Span::styled(spinner.to_string(), Style::default().fg(FOXY_ORANGE)),
         Span::raw(" "),
         Span::styled(
             format!("{}…", text),
@@ -1917,7 +1929,7 @@ fn draw_worktree_detail(
 fn worktree_detail_block(focused: bool) -> Block<'static> {
     let mut block = detail_block();
     if focused {
-        block = block.border_style(Style::default().fg(Color::Cyan));
+        block = block.border_style(Style::default().fg(FOXY_ORANGE));
     }
     block
 }
@@ -1938,7 +1950,7 @@ fn action_strip_spans(
         let color = if armed {
             match action {
                 DetailAction::Delete => Color::Red,
-                _ => Color::Cyan,
+                _ => FOXY_ORANGE,
             }
         } else {
             Color::DarkGray
@@ -2002,7 +2014,7 @@ fn draw_revision_detail(
             Span::styled(
                 rev.monogram(),
                 Style::default()
-                    .fg(Color::Magenta)
+                    .fg(FOXY_MAGENTA)
                     .add_modifier(Modifier::BOLD),
             ),
         ]),
@@ -2145,13 +2157,13 @@ fn truncate_path_start(path: &str, max_width: usize) -> String {
 /// intent is the more meaningful state to surface.
 fn uncommitted_icon(xy: [u8; 2]) -> (&'static str, Color) {
     match xy {
-        [b'?', b'?'] => ("\u{eb32}", Color::Magenta), //  question
+        [b'?', b'?'] => ("\u{eb32}", FOXY_MAGENTA), //  question
         [b'!', b'!'] => ("\u{eadd}", Color::DarkGray), //  diff-ignored
         [b'U', _] | [_, b'U'] | [b'D', b'D'] | [b'A', b'A'] => ("\u{eac0}", Color::Red), //  warning
         [b'A', _] | [_, b'A'] => ("\u{eadc}", Color::Green), //  diff-added
         [b'D', _] | [_, b'D'] => ("\u{eadf}", Color::Red),   //  diff-removed
-        [b'R', _] | [_, b'R'] => ("\u{eae0}", Color::Cyan),  //  diff-renamed
-        [b'C', _] | [_, b'C'] => ("\u{ebcc}", Color::Cyan),  //  copy
+        [b'R', _] | [_, b'R'] => ("\u{eae0}", FOXY_ORANGE),  //  diff-renamed
+        [b'C', _] | [_, b'C'] => ("\u{ebcc}", FOXY_ORANGE),  //  copy
         [b'T', _] | [_, b'T'] => ("\u{eb37}", Color::Yellow), //  sync
         [b'M', _] | [_, b'M'] => ("\u{eade}", Color::Yellow), //  diff-modified
         _ => ("\u{ea71}", Color::Gray),                       //  circle-filled (fallback)
@@ -2163,7 +2175,7 @@ fn push_commit_lines(lines: &mut Vec<Line<'static>>, commit: &HeadCommit) {
         Span::styled("HEAD     ", Style::default().fg(Color::DarkGray)),
         Span::styled(
             commit.short_sha.clone(),
-            Style::default().fg(Color::Magenta),
+            Style::default().fg(FOXY_MAGENTA),
         ),
         Span::raw("  "),
         Span::styled(
