@@ -1,6 +1,6 @@
 //! Minimal Phabricator Conduit client.
 //!
-//! Wraps the two endpoints `moztree patch` needs:
+//! Wraps the two endpoints `fxy patch` needs:
 //! - `user.whoami`             → discover the current user's PHID
 //! - `differential.revision.search` → list revisions the user is responsible for
 //!
@@ -53,7 +53,7 @@ impl Revision {
         format!("D{}", self.id)
     }
 
-    /// Worktree directory name moztree assigns to this revision: `patch-D<id>`.
+    /// Worktree directory name Foxy assigns to this revision: `patch-D<id>`.
     #[must_use]
     pub fn feature_name(&self) -> String {
         format!("patch-{}", self.monogram())

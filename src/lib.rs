@@ -1,4 +1,4 @@
-//! # moztree
+//! # Foxy
 //!
 //! Git worktree management for Firefox development. Thin layer over the
 //! upstream [`worktree`] crate adding `switch`/`clear`/`mach`/`patch`/`bug`

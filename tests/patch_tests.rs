@@ -1,4 +1,4 @@
-//! End-to-end integration tests for `moztree patch`.
+//! End-to-end integration tests for `fxy patch`.
 //!
 //! We can't talk to real Phabricator from tests, so we stub `moz-phab` with a
 //! fake script and pass it via `--moz-phab`. The fake records its invocation
@@ -23,7 +23,7 @@ echo "$@" >> "{marker}"
 echo "cwd: $(pwd)" >> "{marker}"
 
 # Mimic `moz-phab patch --name <branch>`: record whether the branch
-# already exists at entry (moztree must drop any leftover before calling
+# already exists at entry (Foxy must drop any leftover before calling
 # us, else real moz-phab would suffix `_2`), then create it at HEAD.
 branch=""
 prev=""

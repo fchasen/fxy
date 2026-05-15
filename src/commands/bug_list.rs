@@ -1,4 +1,4 @@
-//! Tabbed Bugzilla browser launched by `moztree bug list`.
+//! Tabbed Bugzilla browser launched by `fxy bug list`.
 //!
 //! Mirrors the layout of [`crate::commands::browser`] (tab bar / search /
 //! list+detail / footer) but its tabs are Bugzilla queries: **Assigned** (open

@@ -38,7 +38,7 @@ fn run_in_worktree(
     moz_phab: &Path,
     args: &[&str],
 ) -> assert_cmd::Command {
-    let mut cmd = assert_cmd::Command::cargo_bin("moztree-bin").unwrap();
+    let mut cmd = assert_cmd::Command::cargo_bin("fxy-bin").unwrap();
     cmd.current_dir(wt)
         .env("WORKTREE_STORAGE_ROOT", env.storage_root.path())
         .env("MOZ_PHAB", moz_phab)
@@ -144,7 +144,7 @@ fn submit_unknown_id_falls_back_to_cwd_worktree() -> Result<()> {
 fn submit_errors_when_not_in_a_worktree() -> Result<()> {
     let env = CliTestEnvironment::new()?;
     let moz_phab = install_fake_moz_phab(0)?;
-    let mut cmd = assert_cmd::Command::cargo_bin("moztree-bin")?;
+    let mut cmd = assert_cmd::Command::cargo_bin("fxy-bin")?;
     let outside = env.storage_root.path();
     cmd.current_dir(outside)
         .env("WORKTREE_STORAGE_ROOT", env.storage_root.path())

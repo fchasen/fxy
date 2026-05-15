@@ -1,5 +1,5 @@
 [package]
-name = "moztree"
+name = "fxy"
 version = "0.1.0"
 edition = "2024"
 description = "Git worktree management for Firefox development: switch/jump/patch/mach helpers layered on top of the worktree crate"
@@ -10,7 +10,7 @@ categories = ["command-line-utilities", "development-tools"]
 authors = ["Fred Chasen <fchasen@mozilla.com>"]
 
 [[bin]]
-name = "moztree-bin"
+name = "fxy-bin"
 path = "src/main.rs"
 
 [dependencies]

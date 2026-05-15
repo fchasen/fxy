@@ -5,7 +5,7 @@ use crate::ui;
 use worktree::selection::{RealSelectionProvider, SelectionProvider};
 
 /// Resolve a worktree target and emit `cd <path>` so the shell wrapper can
-/// `eval` it. Supports moztree's monogram shortcuts (e.g. `12345` → `bug-12345`).
+/// `eval` it. Supports Foxy's monogram shortcuts (e.g. `12345` → `bug-12345`).
 ///
 /// # Errors
 /// Returns an error if worktree resolution or storage access fails.

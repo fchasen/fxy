@@ -25,7 +25,7 @@ fn install_fake_mach(worktree_path: &Path, exit_code: u8) -> Result<()> {
 }
 
 fn run_in_worktree(env: &CliTestEnvironment, wt: &Path, args: &[&str]) -> assert_cmd::Command {
-    let mut cmd = assert_cmd::Command::cargo_bin("moztree-bin").unwrap();
+    let mut cmd = assert_cmd::Command::cargo_bin("fxy-bin").unwrap();
     cmd.current_dir(wt)
         .env("WORKTREE_STORAGE_ROOT", env.storage_root.path())
         .args(args);
@@ -67,7 +67,7 @@ fn build_forwards_options_without_double_dash() -> Result<()> {
 #[test]
 fn build_errors_when_not_in_a_worktree() -> Result<()> {
     let env = CliTestEnvironment::new()?;
-    let mut cmd = assert_cmd::Command::cargo_bin("moztree-bin")?;
+    let mut cmd = assert_cmd::Command::cargo_bin("fxy-bin")?;
     let outside = env.storage_root.path();
     cmd.current_dir(outside)
         .env("WORKTREE_STORAGE_ROOT", env.storage_root.path())

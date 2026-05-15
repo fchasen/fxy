@@ -6,7 +6,7 @@
 //! their tab is activated; results stream in while a spinner animates.
 //!
 //! The Bugs tab only appears when a Bugzilla API key is configured. The
-//! standalone `moztree bug list` browser (see [`crate::commands::bug_list`])
+//! standalone `fxy bug list` browser (see [`crate::commands::bug_list`])
 //! has both Assigned and Needinfo tabs; this in-browser tab shows assigned
 //! bugs only.
 

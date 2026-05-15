@@ -1,4 +1,4 @@
-# moztree
+# fxy (Foxy)
 
 Git worktree management for Firefox development.
 
@@ -10,17 +10,17 @@ A hard fork of [`worktree`](https://github.com/cafreeman/worktree), extended wit
 cargo install --path .
 ```
 
-The binary is named `moztree-bin`. Install the shell wrapper so `moztree` itself can `cd` and update env vars in your shell:
+The binary is named `fxy-bin`. Install the shell wrapper so `fxy` itself can `cd` and update env vars in your shell:
 
 ```sh
 # Zsh
-eval "$(moztree-bin init zsh)"
+eval "$(fxy-bin init zsh)"
 
 # Bash
-eval "$(moztree-bin init bash)"
+eval "$(fxy-bin init bash)"
 
 # Fish
-moztree-bin init fish | source
+fxy-bin init fish | source
 ```
 
 Add this to your shell startup file (`~/.zshrc`, `~/.bashrc`, `~/.config/fish/config.fish`) once it's working.
@@ -28,44 +28,44 @@ Add this to your shell startup file (`~/.zshrc`, `~/.bashrc`, `~/.config/fish/co
 ## Concepts
 
 - **Worktrees** live at `<repo>/.worktrees/<feature>/`. `.worktrees/` is added to `<repo>/.git/info/exclude` on first `create`, so it stays out of `git status` without polluting `.gitignore`.
-- **Active worktree** is held in three env vars: `$MOZTREE_ROOT`, `$MOZTREE_ACTIVE`, `$MOZTREE_NAME`. `switch` sets them; `clear` unsets them. The shell wrapper `eval`s the binary's output.
-- **`jump` vs `switch`**: `jump` changes your shell's directory (`cd`). `switch` only sets the active env vars — your cwd doesn't change. `mach` / `build` / `test` operate on `$MOZTREE_ACTIVE`.
+- **Active worktree** is held in three env vars: `$FOXY_ROOT`, `$FOXY_ACTIVE`, `$FOXY_NAME`. `switch` sets them; `clear` unsets them. The shell wrapper `eval`s the binary's output.
+- **`jump` vs `switch`**: `jump` changes your shell's directory (`cd`). `switch` only sets the active env vars — your cwd doesn't change. `mach` / `build` / `test` operate on `$FOXY_ACTIVE`.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `moztree create [<feature> [<branch>]]` | Create a new worktree. Interactive when args are omitted. |
-| `moztree list` (alias `ls`) | List worktrees for the current repo. |
-| `moztree remove [<feature>]` | Remove a worktree. `--delete-branch` also drops its branch. |
-| `moztree status` | Compare git's worktree list against the managed `.worktrees/` dir. |
-| `moztree sync-config <from> <to>` | Copy config files between two worktrees. |
-| `moztree jump [<feature>]` | `cd` into a worktree. Interactive when no name given. |
-| `moztree switch [<feature>]` | Set the active worktree (env vars; does NOT `cd`). |
-| `moztree clear` | Unset the active worktree. |
-| `moztree mach [--in <feature>] -- <args>` | Run `./mach <args>` in the active (or named) worktree. |
-| `moztree build [--in <feature>] [<args>]` | Shortcut for `moztree mach build`. |
-| `moztree test [--in <feature>] [<args>]` | Shortcut for `moztree mach test`. |
-| `moztree patch <D-revision>` | Create a worktree from a Phabricator revision via `moz-phab`. |
-| `moztree back` | Print the origin repo path so the shell wrapper `cd`s back. |
-| `moztree cleanup` | Prune git worktree references for missing directories. |
-| `moztree init <shell>` | Generate the shell wrapper (above). |
-| `moztree completions <shell>` | Generate clap completions. |
+| `fxy create [<feature> [<branch>]]` | Create a new worktree. Interactive when args are omitted. |
+| `fxy list` (alias `ls`) | List worktrees for the current repo. |
+| `fxy remove [<feature>]` | Remove a worktree. `--delete-branch` also drops its branch. |
+| `fxy status` | Compare git's worktree list against the managed `.worktrees/` dir. |
+| `fxy sync-config <from> <to>` | Copy config files between two worktrees. |
+| `fxy jump [<feature>]` | `cd` into a worktree. Interactive when no name given. |
+| `fxy switch [<feature>]` | Set the active worktree (env vars; does NOT `cd`). |
+| `fxy clear` | Unset the active worktree. |
+| `fxy mach [--in <feature>] -- <args>` | Run `./mach <args>` in the active (or named) worktree. |
+| `fxy build [--in <feature>] [<args>]` | Shortcut for `fxy mach build`. |
+| `fxy test [--in <feature>] [<args>]` | Shortcut for `fxy mach test`. |
+| `fxy patch <D-revision>` | Create a worktree from a Phabricator revision via `moz-phab`. |
+| `fxy back` | Print the origin repo path so the shell wrapper `cd`s back. |
+| `fxy cleanup` | Prune git worktree references for missing directories. |
+| `fxy init <shell>` | Generate the shell wrapper (above). |
+| `fxy completions <shell>` | Generate clap completions. |
 
 ## Zsh prompt segment
 
-The zsh integration ships a `moztree_prompt_info` function. Insert it into your `PROMPT` to show the active worktree name:
+The zsh integration ships a `fxy_prompt_info` function. Insert it into your `PROMPT` to show the active worktree name:
 
 ```sh
-PROMPT='$(moztree_prompt_info)%# '
+PROMPT='$(fxy_prompt_info)%# '
 ```
 
-It prints `[<feature>]` in cyan when `$MOZTREE_NAME` is set, and nothing otherwise.
+It prints `[<feature>]` in cyan when `$FOXY_NAME` is set, and nothing otherwise.
 
 ## Patching a Phabricator revision
 
 ```sh
-moztree patch D123456
+fxy patch D123456
 ```
 
 This:

@@ -1,6 +1,6 @@
 //! Minimal Bugzilla REST client.
 //!
-//! Wraps the two endpoints `moztree bug` needs:
+//! Wraps the two endpoints `fxy bug` needs:
 //! - `whoami`  → discover the current user's email
 //! - `bug`     → list open bugs assigned to a user
 //!
@@ -62,7 +62,7 @@ pub struct Bug {
 }
 
 impl Bug {
-    /// Worktree directory name moztree assigns to this bug: `bug-<id>`.
+    /// Worktree directory name Foxy assigns to this bug: `bug-<id>`.
     #[must_use]
     pub fn feature_name(&self) -> String {
         format!("bug-{}", self.id)

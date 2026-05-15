@@ -1,4 +1,4 @@
-//! Test support utilities for moztree integration tests.
+//! Test support utilities for Foxy integration tests.
 
 pub mod test_env;
 

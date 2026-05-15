@@ -6,7 +6,7 @@ const DEFAULT_EDITOR: &str = "code";
 
 /// Open `worktree` (or the cwd-enclosing worktree when `worktree` is `None`)
 /// in an editor CLI. The editor binary is `editor` when provided, else
-/// `$MOZTREE_EDITOR`, else `code`. Extra `args` are forwarded before the
+/// `$FOXY_EDITOR`, else `code`. Extra `args` are forwarded before the
 /// worktree path so `--new-window` and friends work.
 ///
 /// # Errors
@@ -36,7 +36,7 @@ fn resolve_editor(explicit: Option<&str>) -> String {
     if let Some(e) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
         return e.to_string();
     }
-    if let Ok(e) = std::env::var("MOZTREE_EDITOR") {
+    if let Ok(e) = std::env::var("FOXY_EDITOR") {
         let trimmed = e.trim();
         if !trimmed.is_empty() {
             return trimmed.to_string();

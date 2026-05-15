@@ -28,18 +28,18 @@ pub fn generate_completions(shell: Shell, cmd: &mut Command) {
 
 fn print_bash_integration() {
     println!(
-        r#"# moztree shell integration for Bash
-# `moztree` is a function wrapping `moztree-bin` so that jump/switch/back/bug/patch
+        r#"# Foxy shell integration for Bash
+# `fxy` is a function wrapping `fxy-bin` so that jump/switch/back/bug/patch
 # can cd in the caller's shell.
 
-moztree() {{
+fxy() {{
     case "${{1:-}}" in
         ''|switch|bug|patch)
             local output rc
             if [ $# -eq 0 ]; then
-                output=$(moztree-bin)
+                output=$(fxy-bin)
             else
-                output=$(moztree-bin "$@")
+                output=$(fxy-bin "$@")
             fi
             rc=$?
             [ $rc -ne 0 ] && return $rc
@@ -47,20 +47,20 @@ moztree() {{
             ;;
         jump|back)
             local result
-            result=$(moztree-bin "$@") || return $?
+            result=$(fxy-bin "$@") || return $?
             if [ -n "$result" ]; then
                 cd "$result" || return 1
             fi
             ;;
         create)
             if [ $# -eq 1 ]; then
-                moztree-bin create
+                fxy-bin create
             else
-                moztree-bin "$@"
+                fxy-bin "$@"
             fi
             ;;
         *)
-            moztree-bin "$@"
+            fxy-bin "$@"
             ;;
     esac
 }}
@@ -75,8 +75,8 @@ mach() {{
     fi
 }}
 
-if command -v moztree-bin >/dev/null 2>&1; then
-    eval "$(moztree-bin completions bash 2>/dev/null)"
+if command -v fxy-bin >/dev/null 2>&1; then
+    eval "$(fxy-bin completions bash 2>/dev/null)"
 fi
 "#
     );
@@ -84,16 +84,16 @@ fi
 
 fn print_zsh_integration() {
     println!(
-        r#"# moztree shell integration for Zsh
+        r#"# Foxy shell integration for Zsh
 
-moztree() {{
+fxy() {{
     case "${{1:-}}" in
         ''|switch|bug|patch)
             local output rc
             if [ $# -eq 0 ]; then
-                output=$(moztree-bin)
+                output=$(fxy-bin)
             else
-                output=$(moztree-bin "$@")
+                output=$(fxy-bin "$@")
             fi
             rc=$?
             [ $rc -ne 0 ] && return $rc
@@ -101,20 +101,20 @@ moztree() {{
             ;;
         jump|back)
             local result
-            result=$(moztree-bin "$@") || return $?
+            result=$(fxy-bin "$@") || return $?
             if [ -n "$result" ]; then
                 cd "$result" || return 1
             fi
             ;;
         create)
             if [ $# -eq 1 ]; then
-                moztree-bin create
+                fxy-bin create
             else
-                moztree-bin "$@"
+                fxy-bin "$@"
             fi
             ;;
         *)
-            moztree-bin "$@"
+            fxy-bin "$@"
             ;;
     esac
 }}
@@ -129,27 +129,27 @@ mach() {{
     fi
 }}
 
-if command -v moztree-bin >/dev/null 2>&1; then
-    __moztree_load_completions() {{
+if command -v fxy-bin >/dev/null 2>&1; then
+    __fxy_load_completions() {{
         local clap_completion
-        clap_completion="$(moztree-bin completions zsh 2>/dev/null)"
+        clap_completion="$(fxy-bin completions zsh 2>/dev/null)"
         [ -n "$clap_completion" ] && eval "$clap_completion"
     }}
     if (( $+functions[compdef] )); then
-        __moztree_load_completions
-        unfunction __moztree_load_completions
+        __fxy_load_completions
+        unfunction __fxy_load_completions
     else
         autoload -Uz add-zsh-hook 2>/dev/null
         if (( $+functions[add-zsh-hook] )); then
-            __moztree_late_load() {{
+            __fxy_late_load() {{
                 if (( $+functions[compdef] )); then
-                    __moztree_load_completions
-                    unfunction __moztree_load_completions
-                    add-zsh-hook -d precmd __moztree_late_load
-                    unfunction __moztree_late_load
+                    __fxy_load_completions
+                    unfunction __fxy_load_completions
+                    add-zsh-hook -d precmd __fxy_late_load
+                    unfunction __fxy_late_load
                 fi
             }}
-            add-zsh-hook precmd __moztree_late_load
+            add-zsh-hook precmd __fxy_late_load
         fi
     fi
 fi
@@ -159,11 +159,11 @@ fi
 
 fn print_fish_integration() {
     println!(
-        r#"# moztree shell integration for Fish
+        r#"# Foxy shell integration for Fish
 
-function moztree
+function fxy
     if test (count $argv) -eq 0
-        set -l output (moztree-bin)
+        set -l output (fxy-bin)
         or return $status
         for line in $output
             eval $line
@@ -172,25 +172,25 @@ function moztree
     end
     switch $argv[1]
         case switch bug patch
-            set output (moztree-bin $argv); or return $status
+            set output (fxy-bin $argv); or return $status
             if test -n "$output"
                 for line in $output
                     eval $line
                 end
             end
         case jump back
-            set result (moztree-bin $argv); or return $status
+            set result (fxy-bin $argv); or return $status
             if test -n "$result"
                 cd "$result"
             end
         case create
             if test (count $argv) -eq 1
-                moztree-bin create
+                fxy-bin create
             else
-                moztree-bin $argv
+                fxy-bin $argv
             end
         case '*'
-            moztree-bin $argv
+            fxy-bin $argv
     end
 end
 
@@ -208,16 +208,16 @@ function mach
     end
 end
 
-if command -q moztree-bin
-    eval (moztree-bin completions fish 2>/dev/null)
+if command -q fxy-bin
+    eval (fxy-bin completions fish 2>/dev/null)
 end
 
-complete -c moztree -n '__fish_seen_subcommand_from jump' \
-    -a '(moztree-bin jump --list-completions 2>/dev/null)' -d 'Worktrees'
-complete -c moztree -n '__fish_seen_subcommand_from switch' \
-    -a '(moztree-bin switch --list-completions 2>/dev/null)' -d 'Worktrees'
-complete -c moztree -n '__fish_seen_subcommand_from remove' \
-    -a '(moztree-bin remove --list-completions 2>/dev/null)' -d 'Worktrees'
+complete -c fxy -n '__fish_seen_subcommand_from jump' \
+    -a '(fxy-bin jump --list-completions 2>/dev/null)' -d 'Worktrees'
+complete -c fxy -n '__fish_seen_subcommand_from switch' \
+    -a '(fxy-bin switch --list-completions 2>/dev/null)' -d 'Worktrees'
+complete -c fxy -n '__fish_seen_subcommand_from remove' \
+    -a '(fxy-bin remove --list-completions 2>/dev/null)' -d 'Worktrees'
 "#
     );
 }

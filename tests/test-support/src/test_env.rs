@@ -58,14 +58,14 @@ impl CliTestEnvironment {
         Ok(())
     }
 
-    /// Spawn a `moztree-bin` invocation rooted at the test repo with
+    /// Spawn a `fxy-bin` invocation rooted at the test repo with
     /// `WORKTREE_STORAGE_ROOT` pointing at this test's storage dir.
     ///
     /// # Errors
     /// Returns an error if the binary can't be located.
     pub fn run_command(&self, args: &[&str]) -> Result<assert_cmd::Command> {
-        let mut cmd = assert_cmd::Command::cargo_bin("moztree-bin")
-            .context("Failed to find moztree-bin binary")?;
+        let mut cmd = assert_cmd::Command::cargo_bin("fxy-bin")
+            .context("Failed to find fxy-bin binary")?;
         cmd.current_dir(self.repo_dir.path())
             .env("WORKTREE_STORAGE_ROOT", self.storage_root.path());
         cmd.args(args);

@@ -229,7 +229,7 @@ fn copy_dir_recursive(source: &Path, target: &Path) -> Result<()> {
 /// (resolved via `git rev-parse --git-path` so we hit the right file in a
 /// linked worktree). This lives in the common git dir so it ignores the
 /// seeded branding across all worktrees of the repo — which is what we
-/// want, since moztree creates it in every worktree it sets up.
+/// want, since Foxy creates it in every worktree it sets up.
 ///
 /// Failures here are non-fatal: branding setup has already succeeded and the
 /// only cost is a noisier `git status`. We emit a warning and continue.

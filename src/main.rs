@@ -1,22 +1,22 @@
 use anyhow::Context;
 use clap::{CommandFactory, Parser, Subcommand, ValueHint};
-use moztree::Result;
-use moztree::bugzilla::BugzillaClient;
-use moztree::commands::browser::{self, TabKind, UnifiedAction};
-use moztree::commands::bug_list::{self, BugListAction};
-use moztree::commands::init::Shell;
-use moztree::commands::patch::PatchOptions;
-use moztree::commands::{bug, claude, init, mach, open, patch, resolve, submit, switch};
-use moztree::git::GitRepo;
-use moztree::phabricator::ConduitClient;
-use moztree::storage_ctx::StorageCtx;
-use moztree::ui;
+use fxy::Result;
+use fxy::bugzilla::BugzillaClient;
+use fxy::commands::browser::{self, TabKind, UnifiedAction};
+use fxy::commands::bug_list::{self, BugListAction};
+use fxy::commands::init::Shell;
+use fxy::commands::patch::PatchOptions;
+use fxy::commands::{bug, claude, init, mach, open, patch, resolve, submit, switch};
+use fxy::git::GitRepo;
+use fxy::phabricator::ConduitClient;
+use fxy::storage_ctx::StorageCtx;
+use fxy::ui;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use worktree::commands as wt;
 
 #[derive(Parser)]
-#[command(name = "moztree")]
+#[command(name = "fxy")]
 #[command(about = "Git worktree management for Firefox development")]
 #[command(version)]
 pub struct Cli {
@@ -141,8 +141,8 @@ enum Commands {
     },
     /// Bugzilla bug operations.
     ///
-    /// `moztree bug <id>` opens (or creates) a worktree for the bug.
-    /// `moztree bug list` (or bare `moztree bug`) opens the tabbed bug
+    /// `fxy bug <id>` opens (or creates) a worktree for the bug.
+    /// `fxy bug list` (or bare `fxy bug`) opens the tabbed bug
     /// browser — see [`BugCmd::List`].
     Bug {
         #[command(subcommand)]
@@ -152,7 +152,7 @@ enum Commands {
     /// bug/patch id selecting the worktree; remaining args are forwarded to
     /// the editor before the path.
     Open {
-        #[arg(long, env = "MOZTREE_EDITOR")]
+        #[arg(long, env = "FOXY_EDITOR")]
         editor: Option<String>,
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
@@ -176,7 +176,7 @@ enum BugCmd {
     /// Tabs: **Assigned** (open bugs assigned to you) and **Needinfo**
     /// (bugs flagged `needinfo?` against you).
     List,
-    /// Open or create a worktree for a bug id (e.g. `moztree bug 12345`).
+    /// Open or create a worktree for a bug id (e.g. `fxy bug 12345`).
     ///
     /// Captures anything that isn't a known subcommand. The first token is
     /// the bug id; extra tokens are rejected to avoid silently dropping
@@ -235,7 +235,7 @@ fn open_unified(default_tab: TabKind) -> Result<BrowserOutcome> {
     })
 }
 
-/// Open the `moztree bug list` browser and act on the result. Returns the
+/// Open the `fxy bug list` browser and act on the result. Returns the
 /// exit code the CLI should propagate. `Quit` exits with 0 and no output.
 fn run_bug_list() -> Result<u8> {
     let ctx = StorageCtx::from_cwd()?;
@@ -408,19 +408,19 @@ fn parse_bug_id_args(args: &[String]) -> Result<(String, bool)> {
         match arg.as_str() {
             "--local-branding" => local_branding = true,
             s if s.starts_with('-') => {
-                anyhow::bail!("Unknown flag '{}'. Run `moztree bug --help`.", s);
+                anyhow::bail!("Unknown flag '{}'. Run `fxy bug --help`.", s);
             }
             s if id.is_none() => id = Some(s.to_string()),
             extra => {
                 anyhow::bail!(
-                    "Unexpected extra argument '{}' after bug id. Run `moztree bug --help`.",
+                    "Unexpected extra argument '{}' after bug id. Run `fxy bug --help`.",
                     extra
                 );
             }
         }
     }
     let id = id.ok_or_else(|| {
-        anyhow::anyhow!("Expected a bug id or `list`. Run `moztree bug --help`.")
+        anyhow::anyhow!("Expected a bug id or `list`. Run `fxy bug --help`.")
     })?;
     Ok((id, local_branding))
 }
@@ -506,7 +506,7 @@ fn run() -> Result<u8> {
                 }
                 _ => {
                     anyhow::bail!(
-                        "Invalid argument combination. Run 'moztree create --help' for usage."
+                        "Invalid argument combination. Run 'fxy create --help' for usage."
                     );
                 }
             }
