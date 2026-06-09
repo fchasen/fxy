@@ -140,8 +140,8 @@ enum Commands {
         #[arg(long)]
         local_branding: bool,
         /// Sparse-checkout preset for the new worktree (e.g. `frontend`,
-        /// `desktop`, `base`; `full` for no sparse). Defaults to
-        /// `$FOXY_SPARSE_PRESET`.
+        /// `desktop`, `base`, `auto`; `full` for no sparse). Defaults to
+        /// `$FOXY_SPARSE_PRESET`, or `auto` when that's unset.
         #[arg(long, env = "FOXY_SPARSE_PRESET")]
         preset: Option<String>,
         #[arg(long, value_hint = ValueHint::FilePath)]
@@ -258,7 +258,7 @@ fn run_bug_list() -> Result<u8> {
             Ok(0)
         }
         BugListAction::OpenBug(raw) => {
-            let result = bug::open_or_create_bug_worktree(&raw, false, env_preset().as_deref())?;
+            let result = bug::open_or_create_bug_worktree(&raw, false, default_preset().as_deref())?;
             println!("cd {}", ui::shell_quote(&result.path.display().to_string()));
             Ok(0)
         }
@@ -311,7 +311,7 @@ fn dispatch_simple(outcome: BrowserOutcome) -> Result<u8> {
                 safe_mode: false,
                 force_vcs: false,
                 local_branding: false,
-                preset: env_preset(),
+                preset: default_preset(),
                 moz_phab: None,
                 extra_args: Vec::new(),
             })?;
@@ -351,7 +351,7 @@ fn dispatch_simple(outcome: BrowserOutcome) -> Result<u8> {
             Ok(0)
         }
         BrowserOutcome::OpenBug(raw) => {
-            let result = bug::open_or_create_bug_worktree(&raw, false, env_preset().as_deref())?;
+            let result = bug::open_or_create_bug_worktree(&raw, false, default_preset().as_deref())?;
             println!("cd {}", ui::shell_quote(&result.path.display().to_string()));
             Ok(0)
         }
@@ -433,20 +433,23 @@ fn split_target_worktree(mut args: Vec<String>) -> (Option<PathBuf>, Vec<String>
     (None, args)
 }
 
-/// The default sparse-checkout preset from `$FOXY_SPARSE_PRESET`, used by
-/// worktree-creating paths that have no explicit `--preset` flag (the bug/patch
-/// browsers). Trimmed; empty is treated as unset.
-fn env_preset() -> Option<String> {
-    std::env::var("FOXY_SPARSE_PRESET")
+/// The default sparse-checkout preset for bug/patch worktree-creating paths
+/// that have no explicit `--preset`: `$FOXY_SPARSE_PRESET` when set, otherwise
+/// `auto` (autodetect a preset from the Firefox source's mozconfig — see
+/// [`fxy::presets::autodetect`]). Pass `--preset full` (or `none`) to opt out
+/// of sparse. The env var is trimmed; empty is treated as unset.
+fn default_preset() -> Option<String> {
+    let configured = std::env::var("FOXY_SPARSE_PRESET")
         .ok()
         .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.is_empty());
+    Some(configured.unwrap_or_else(|| "auto".to_string()))
 }
 
 /// `Commands::Bug` uses `external_subcommand`, so flags after the bug id arrive
 /// as raw strings. We support `--local-branding` (off by default) and
-/// `--preset <name>` (defaulting to `$FOXY_SPARSE_PRESET`), and reject anything
-/// else to avoid silently dropping typos.
+/// `--preset <name>` (defaulting to `$FOXY_SPARSE_PRESET`, or `auto`), and
+/// reject anything else to avoid silently dropping typos.
 fn parse_bug_id_args(args: &[String]) -> Result<(String, bool, Option<String>)> {
     let mut id: Option<String> = None;
     let mut local_branding = false;
@@ -479,7 +482,7 @@ fn parse_bug_id_args(args: &[String]) -> Result<(String, bool, Option<String>)> 
     let id = id.ok_or_else(|| {
         anyhow::anyhow!("Expected a bug id or `list`. Run `fxy bug --help`.")
     })?;
-    Ok((id, local_branding, preset.or_else(env_preset)))
+    Ok((id, local_branding, preset.or_else(default_preset)))
 }
 
 fn remove_worktree_quiet(feature: &str) -> Result<()> {
@@ -684,7 +687,7 @@ fn run() -> Result<u8> {
                 safe_mode,
                 force_vcs,
                 local_branding,
-                preset,
+                preset: preset.or_else(default_preset),
                 moz_phab,
                 extra_args,
             })?;

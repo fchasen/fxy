@@ -103,17 +103,21 @@ fxy create feature-x main --preset auto  # pick a preset from the mozconfig
 
 ### How a preset is picked
 
-Selection is **explicit** — there's no automatic narrowing unless you ask for
-it. In precedence order:
+In precedence order:
 
 1. `--preset <name>` on the command line.
 2. `$FOXY_SPARSE_PRESET` (a default applied to every create/bug/patch).
-3. Otherwise no preset → the full tree (today's behavior).
+3. Otherwise:
+   - `fxy bug` and `fxy patch` (CLI and browser) default to **`auto`**.
+   - `fxy create` falls back to no preset → the full tree.
+
+Pass `--preset full` (or `none`) to opt out of sparse on any command.
 
 The special name **`auto`** lets fxy choose for you by reading the origin
 `mozconfig`: `frontend` when it enables artifact builds (`ac_add_options
 --enable-artifact-builds`), otherwise the always-build-safe `base`. Set
-`FOXY_SPARSE_PRESET=auto` to make every new worktree self-select.
+`FOXY_SPARSE_PRESET=auto` to make `fxy create` self-select too (bug/patch
+already do).
 
 | Preset | What it keeps | Build type | Footprint |
 |---|---|---|---|
