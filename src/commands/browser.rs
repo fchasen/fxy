@@ -31,10 +31,12 @@ use ratatui::widgets::{Block, Borders, Padding, Paragraph, Wrap};
 
 use crate::bugzilla::{Bug, BugzillaClient};
 use crate::commands::bug_list::{
-    CommentFetch, bug_matches_filter, draw_bug_detail, drain_comments, render_bug_row,
+    CommentFetch, bug_matches_filter, draw_bug_detail, drain_comments, focused_detail_block,
+    inner_width_for, render_bug_row,
 };
+use crate::commands::comments::{self, CommentView, format_unix_short};
 use crate::markdown;
-use crate::phabricator::{ConduitClient, Revision};
+use crate::phabricator::{ConduitClient, Revision, RevisionComment};
 use crate::storage_ctx::StorageCtx;
 use crate::worktree_head::{
     HeadCommit, UncommittedEntry, read_worktree_head_commit, read_worktree_uncommitted,
@@ -315,6 +317,19 @@ struct PatchesTab {
     cursor: usize,
     filter: String,
     list_scroll: std::cell::Cell<u16>,
+    /// Keyed by revision id; populated lazily when the user highlights a row.
+    comments: HashMap<u64, RevisionCommentFetch>,
+    /// Scroll offset inside the detail pane, in pre-wrap rows. Reset to 0
+    /// whenever the cursor jumps to a different revision.
+    detail_scroll: u16,
+    /// Which pane has keyboard focus. Detail focus scrolls the right pane;
+    /// Left returns to the list, mirroring the Bugs tab.
+    focus: PaneFocus,
+}
+
+enum RevisionCommentFetch {
+    Pending(Receiver<Vec<RevisionComment>>),
+    Done(Vec<RevisionComment>),
 }
 
 /// The Bugs tab borrows the focus-aware list+detail model from
@@ -522,7 +537,6 @@ pub fn browse(
         .map(|r| (r.feature_name.clone(), (*r).clone()))
         .collect();
 
-    let repo_name = ctx.repo_name.clone();
     let phab_owned: Option<ConduitClient> = phabricator.cloned();
     let bugzilla_owned: Option<BugzillaClient> = bugzilla.cloned();
     let bugzilla_base_url: Option<String> =
@@ -559,6 +573,9 @@ pub fn browse(
         cursor: 0,
         filter: String::new(),
         list_scroll: std::cell::Cell::new(0),
+        comments: HashMap::new(),
+        detail_scroll: 0,
+        focus: PaneFocus::List,
     };
     let mut bugs: Option<BugsTab> = bugs_enabled.then(BugsTab::new);
     let mut spinner_tick: usize = 0;
@@ -567,6 +584,7 @@ pub fn browse(
     loop {
         // 1) Drain background channels.
         drain_remote_list(&mut patches.list);
+        drain_revision_comments(&mut patches.comments);
         drain_divergence(&mut worktrees.divergence);
         drain_uncommitted(&mut worktrees.uncommitted);
         if let Some(bt) = bugs.as_mut() {
@@ -589,7 +607,6 @@ pub fn browse(
             draw_frame(
                 frame,
                 active_tab,
-                &repo_name,
                 &worktrees,
                 &patches,
                 bugs.as_ref(),
@@ -646,10 +663,14 @@ fn handle_key(
     bugs_enabled: bool,
 ) -> Option<UnifiedAction> {
     if mods.contains(KeyModifiers::CONTROL) {
-        if matches!(code, KeyCode::Char('c')) {
-            return Some(UnifiedAction::Quit);
+        match code {
+            KeyCode::Char('c') => return Some(UnifiedAction::Quit),
+            KeyCode::Char('r') => {
+                refresh_active_tab(*active_tab, patches, bugs);
+                return None;
+            }
+            _ => return None,
         }
-        return None;
     }
 
     // Tab navigation and quit happen before tab-specific handling.
@@ -815,19 +836,34 @@ fn shift_worktree_cursor(tab: &mut WorktreesTab, delta: i32) {
     }
 }
 
+/// Patches-tab key handling. Enter opens the worktree (cd if local, else
+/// apply). Left/Right swap focus between the list and detail panes; the
+/// detail pane supports its own scrolling so long comment threads stay
+/// readable — mirroring the Bugs tab.
 fn handle_patches_key(
     code: KeyCode,
     tab: &mut PatchesTab,
     existing: &HashMap<String, WorktreeRow>,
 ) -> Option<UnifiedAction> {
+    if code == KeyCode::Enter {
+        let rev = highlighted_revision(tab)?;
+        let feature_name = rev.feature_name();
+        return match existing.get(&feature_name).filter(|r| r.exists) {
+            Some(row) => Some(UnifiedAction::CdTo(row.path.clone())),
+            None => Some(UnifiedAction::ApplyPatch(rev.monogram())),
+        };
+    }
+    match tab.focus {
+        PaneFocus::List => handle_patches_list_key(code, tab),
+        PaneFocus::Detail => handle_patches_detail_key(code, tab),
+    }
+}
+
+fn handle_patches_list_key(code: KeyCode, tab: &mut PatchesTab) -> Option<UnifiedAction> {
     match code {
-        KeyCode::Enter => {
-            let rev = highlighted_revision(tab)?;
-            let feature_name = rev.feature_name();
-            match existing.get(&feature_name).filter(|r| r.exists) {
-                Some(row) => Some(UnifiedAction::CdTo(row.path.clone())),
-                None => Some(UnifiedAction::ApplyPatch(rev.monogram())),
-            }
+        KeyCode::Right => {
+            tab.focus = PaneFocus::Detail;
+            None
         }
         KeyCode::Up => {
             shift_patch_cursor(tab, -1);
@@ -849,7 +885,10 @@ fn handle_patches_key(
             if let RemoteList::Loaded(payload) = &tab.list {
                 let visible = visible_indices_revisions(payload, &tab.filter, &HashMap::new());
                 if let Some(&first) = visible.first() {
-                    tab.cursor = first;
+                    if tab.cursor != first {
+                        tab.cursor = first;
+                        tab.detail_scroll = 0;
+                    }
                 }
             }
             None
@@ -858,7 +897,10 @@ fn handle_patches_key(
             if let RemoteList::Loaded(payload) = &tab.list {
                 let visible = visible_indices_revisions(payload, &tab.filter, &HashMap::new());
                 if let Some(&last) = visible.last() {
-                    tab.cursor = last;
+                    if tab.cursor != last {
+                        tab.cursor = last;
+                        tab.detail_scroll = 0;
+                    }
                 }
             }
             None
@@ -875,10 +917,48 @@ fn handle_patches_key(
     }
 }
 
+fn handle_patches_detail_key(code: KeyCode, tab: &mut PatchesTab) -> Option<UnifiedAction> {
+    match code {
+        KeyCode::Left => {
+            tab.focus = PaneFocus::List;
+            None
+        }
+        KeyCode::Up => {
+            tab.detail_scroll = tab.detail_scroll.saturating_sub(1);
+            None
+        }
+        KeyCode::Down => {
+            tab.detail_scroll = tab.detail_scroll.saturating_add(1);
+            None
+        }
+        KeyCode::PageUp => {
+            tab.detail_scroll = tab.detail_scroll.saturating_sub(DETAIL_PAGE_JUMP);
+            None
+        }
+        KeyCode::PageDown => {
+            tab.detail_scroll = tab.detail_scroll.saturating_add(DETAIL_PAGE_JUMP);
+            None
+        }
+        KeyCode::Home => {
+            tab.detail_scroll = 0;
+            None
+        }
+        _ => None,
+    }
+}
+
 fn shift_patch_cursor(tab: &mut PatchesTab, delta: i32) {
-    if let RemoteList::Loaded(payload) = &tab.list {
-        let visible = visible_indices_revisions(payload, &tab.filter, &HashMap::new());
-        shift_cursor(&visible, &mut tab.cursor, delta);
+    let RemoteList::Loaded(payload) = &tab.list else {
+        return;
+    };
+    let visible = visible_indices_revisions(payload, &tab.filter, &HashMap::new());
+    if visible.is_empty() {
+        return;
+    }
+    let before = tab.cursor;
+    shift_cursor(&visible, &mut tab.cursor, delta);
+    if tab.cursor != before {
+        tab.detail_scroll = 0;
     }
 }
 
@@ -1076,6 +1156,35 @@ fn visible_indices_revisions(
 
 // ─── Background fetch kickoffs and drains ───────────────────────────────────
 
+/// Drop the cached remote list (and comment cache) for the active tab so the
+/// next kickoff re-fetches. No-op on the Worktrees tab, which builds its rows
+/// eagerly from local git state — those don't go stale between key presses.
+fn refresh_active_tab(
+    tab: TabKind,
+    patches: &mut PatchesTab,
+    bugs: Option<&mut BugsTab>,
+) {
+    match tab {
+        TabKind::Worktrees => {}
+        TabKind::Patches => {
+            patches.list = RemoteList::NotStarted;
+            patches.comments.clear();
+            patches.cursor = 0;
+            patches.detail_scroll = 0;
+            patches.list_scroll.set(0);
+        }
+        TabKind::Bugs => {
+            if let Some(bt) = bugs {
+                bt.list = RemoteList::NotStarted;
+                bt.comments.clear();
+                bt.cursor = 0;
+                bt.detail_scroll = 0;
+                bt.list_scroll.set(0);
+            }
+        }
+    }
+}
+
 fn kickoff_active_tab(
     tab: TabKind,
     worktrees: &mut WorktreesTab,
@@ -1104,6 +1213,21 @@ fn kickoff_active_tab(
                         "Phabricator not configured. Set PHABRICATOR_API_TOKEN.".into(),
                     ),
                 };
+            }
+            if let (Some(rev), Some(client)) =
+                (highlighted_revision(patches).cloned(), phabricator)
+            {
+                patches.comments.entry(rev.id).or_insert_with(|| {
+                    let client = client.clone();
+                    let monogram = rev.monogram();
+                    let (tx, rx) = channel();
+                    thread::spawn(move || {
+                        let _ = tx.send(
+                            client.revision_comments(&monogram).ok().unwrap_or_default(),
+                        );
+                    });
+                    RevisionCommentFetch::Pending(rx)
+                });
             }
         }
         TabKind::Bugs => {
@@ -1240,6 +1364,20 @@ fn kickoff_uncommitted_for_highlighted(worktrees: &mut WorktreesTab) {
         .insert(row.path.clone(), UncommittedFetch::Pending(rx));
 }
 
+fn drain_revision_comments(states: &mut HashMap<u64, RevisionCommentFetch>) {
+    let mut updates: Vec<(u64, Vec<RevisionComment>)> = Vec::new();
+    for (id, state) in states.iter() {
+        if let RevisionCommentFetch::Pending(rx) = state {
+            if let Ok(v) = rx.try_recv() {
+                updates.push((*id, v));
+            }
+        }
+    }
+    for (id, v) in updates {
+        states.insert(id, RevisionCommentFetch::Done(v));
+    }
+}
+
 fn drain_remote_list<T>(state: &mut RemoteList<T>) {
     let received = if let RemoteList::Loading(rx) = state {
         rx.try_recv().ok()
@@ -1370,7 +1508,6 @@ enum WorktreeDetail<'a> {
 fn draw_frame(
     frame: &mut ratatui::Frame,
     active_tab: TabKind,
-    repo_name: &str,
     worktrees: &WorktreesTab,
     patches: &PatchesTab,
     bugs: Option<&BugsTab>,
@@ -1389,7 +1526,7 @@ fn draw_frame(
         ])
         .split(area);
 
-    draw_tab_bar(frame, outer[0], active_tab, repo_name, bugs.is_some());
+    draw_tab_bar(frame, outer[0], active_tab, bugs.is_some());
 
     let body = Layout::default()
         .direction(Direction::Horizontal)
@@ -1423,8 +1560,24 @@ fn draw_frame(
             );
         }
         TabKind::Patches => {
-            draw_patches_pane(frame, body[0], patches, existing_worktrees, spinner_tick);
-            draw_revision_detail(frame, body[1], highlighted_revision(patches), existing_worktrees);
+            draw_patches_pane(
+                frame,
+                body[0],
+                patches,
+                existing_worktrees,
+                spinner_tick,
+                patches.focus == PaneFocus::List,
+            );
+            draw_revision_detail(
+                frame,
+                body[1],
+                highlighted_revision(patches),
+                existing_worktrees,
+                &patches.comments,
+                spinner_tick,
+                patches.focus == PaneFocus::Detail,
+                patches.detail_scroll,
+            );
         }
         TabKind::Bugs => {
             if let Some(bt) = bugs {
@@ -1461,12 +1614,17 @@ fn draw_frame(
     } else {
         None
     };
+    let detail_focused = match active_tab {
+        TabKind::Worktrees => worktrees.focus == PaneFocus::Detail,
+        TabKind::Patches => patches.focus == PaneFocus::Detail,
+        TabKind::Bugs => bugs.is_some_and(|b| b.focus == PaneFocus::Detail),
+    };
     draw_footer(
         frame,
         outer[2],
         active_tab,
         armed_action_label,
-        worktrees.focus,
+        detail_focused,
     );
 }
 
@@ -1474,7 +1632,6 @@ fn draw_tab_bar(
     frame: &mut ratatui::Frame,
     area: Rect,
     active: TabKind,
-    repo_name: &str,
     bugs_enabled: bool,
 ) {
     let mut tabs: Vec<TabKind> = vec![TabKind::Worktrees, TabKind::Patches];
@@ -1495,10 +1652,6 @@ fn draw_tab_bar(
         spans.push(Span::styled(format!(" {} ", tab.label()), style));
         spans.push(Span::raw(" "));
     }
-    spans.push(Span::styled(
-        format!("· {}", repo_name),
-        Style::default().fg(Color::DarkGray),
-    ));
     let chunks = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Min(0), Constraint::Length(FOXY_BADGE_WIDTH)])
@@ -1512,12 +1665,11 @@ fn draw_footer(
     area: Rect,
     active: TabKind,
     armed_action_label: Option<&'static str>,
-    worktrees_focus: PaneFocus,
+    detail_focused: bool,
 ) {
     let mut spans: Vec<Span<'static>> = Vec::new();
     let dim = |s: &str| Span::styled(s.to_string(), Style::default().fg(Color::DarkGray));
     let on_worktrees = active == TabKind::Worktrees;
-    let detail_focused = on_worktrees && worktrees_focus == PaneFocus::Detail;
 
     if detail_focused {
         spans.push(styled_key("↑↓"));
@@ -1534,6 +1686,10 @@ fn draw_footer(
         }
         spans.push(styled_key("Tab"));
         spans.push(dim(" next tab  "));
+    }
+    if matches!(active, TabKind::Patches | TabKind::Bugs) {
+        spans.push(styled_key("^R"));
+        spans.push(dim(" refresh  "));
     }
     spans.push(styled_key("Esc"));
     spans.push(dim(" quit"));
@@ -1627,6 +1783,7 @@ fn draw_patches_pane(
     tab: &PatchesTab,
     existing: &HashMap<String, WorktreeRow>,
     spinner_tick: usize,
+    focused: bool,
 ) {
     let mut lines: Vec<Line> = Vec::new();
     let mut cursor_row: Option<u16> = None;
@@ -1673,7 +1830,7 @@ fn draw_patches_pane(
         &tab.list_scroll,
         cursor_row,
         count,
-        true,
+        focused,
     );
 }
 
@@ -1997,13 +2154,18 @@ fn derive_worktree_detail<'a>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_revision_detail(
     frame: &mut ratatui::Frame,
     area: Rect,
     rev: Option<&Revision>,
     existing: &HashMap<String, WorktreeRow>,
+    comments: &HashMap<u64, RevisionCommentFetch>,
+    spinner_tick: usize,
+    focused: bool,
+    scroll: u16,
 ) {
-    let block = detail_block();
+    let block = focused_detail_block(focused);
     let Some(rev) = rev else {
         frame.render_widget(block, area);
         return;
@@ -2059,7 +2221,32 @@ fn draw_revision_detail(
             lines.push(md_line);
         }
     }
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }).block(block), area);
+    lines.push(Line::from(""));
+    let separator_width = inner_width_for(area);
+    match comments.get(&rev.id) {
+        Some(RevisionCommentFetch::Done(items)) => {
+            let views: Vec<CommentView> = items
+                .iter()
+                .map(|c| CommentView {
+                    author: c.author.clone(),
+                    timestamp: format_unix_short(c.date_created),
+                    text: c.text.clone(),
+                    is_private: false,
+                })
+                .collect();
+            comments::push_thread(&mut lines, &views, separator_width);
+        }
+        Some(RevisionCommentFetch::Pending(_)) | None => {
+            lines.push(loading_line("Loading comments", spinner_tick));
+        }
+    }
+    frame.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .scroll((scroll, 0))
+            .block(block),
+        area,
+    );
 }
 
 pub(crate) fn detail_block() -> Block<'static> {
@@ -2375,5 +2562,6 @@ mod tests {
             other => panic!("expected RunSubmit, got {:?}", other),
         }
     }
+
 }
 

@@ -26,7 +26,7 @@ use crate::commands::browser::{
     TerminalGuard, WorktreeRow, collect_worktree_rows, detail_block, draw_list_pane_with_search,
     empty_list_line, foxy_badge_spans, loading_line, styled_key,
 };
-use crate::markdown;
+use crate::commands::comments::{self, CommentView, format_iso_short, nick_from_login};
 use crate::storage_ctx::StorageCtx;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,7 +144,6 @@ pub fn browse(ctx: &StorageCtx, bugzilla: Option<&BugzillaClient>) -> Result<Bug
         .map(|r| (r.feature_name.clone(), r))
         .collect();
 
-    let repo_name = ctx.repo_name.clone();
     let bugzilla_owned: Option<BugzillaClient> = bugzilla.cloned();
     let bugzilla_base_url = bugzilla_owned.as_ref().map(|c| c.base_url().to_string());
 
@@ -170,7 +169,6 @@ pub fn browse(ctx: &StorageCtx, bugzilla: Option<&BugzillaClient>) -> Result<Bug
             draw_frame(
                 frame,
                 active,
-                &repo_name,
                 &assigned,
                 &needinfo,
                 &existing,
@@ -217,10 +215,19 @@ fn handle_key(
     existing: &HashMap<String, WorktreeRow>,
 ) -> Option<BugListAction> {
     if mods.contains(KeyModifiers::CONTROL) {
-        if matches!(code, KeyCode::Char('c')) {
-            return Some(BugListAction::Quit);
+        match code {
+            KeyCode::Char('c') => return Some(BugListAction::Quit),
+            KeyCode::Char('r') => {
+                let tab = tab_mut(*active, assigned, needinfo);
+                tab.list = RemoteList::NotStarted;
+                tab.comments.clear();
+                tab.cursor = 0;
+                tab.detail_scroll = 0;
+                tab.list_scroll.set(0);
+                return None;
+            }
+            _ => return None,
         }
-        return None;
     }
 
     // Global keys regardless of focus.
@@ -477,11 +484,9 @@ pub(crate) fn drain_comments(states: &mut HashMap<u64, CommentFetch>) {
 
 // ─── Rendering ───────────────────────────────────────────────────────────────
 
-#[allow(clippy::too_many_arguments)]
 fn draw_frame(
     frame: &mut ratatui::Frame,
     active: TabKind,
-    repo_name: &str,
     assigned: &Tab,
     needinfo: &Tab,
     existing: &HashMap<String, WorktreeRow>,
@@ -498,7 +503,7 @@ fn draw_frame(
         ])
         .split(area);
 
-    draw_tab_bar(frame, outer[0], active, repo_name);
+    draw_tab_bar(frame, outer[0], active);
 
     let body = Layout::default()
         .direction(Direction::Horizontal)
@@ -527,10 +532,10 @@ fn draw_frame(
         tab.detail_scroll,
     );
 
-    draw_footer(frame, outer[2]);
+    draw_footer(frame, outer[2], tab.focus == PaneFocus::Detail);
 }
 
-fn draw_tab_bar(frame: &mut ratatui::Frame, area: Rect, active: TabKind, repo_name: &str) {
+fn draw_tab_bar(frame: &mut ratatui::Frame, area: Rect, active: TabKind) {
     let mut spans: Vec<Span<'static>> = vec![Span::raw(" ")];
     for kind in [TabKind::Assigned, TabKind::Needinfo] {
         let is_active = kind == active;
@@ -545,10 +550,6 @@ fn draw_tab_bar(frame: &mut ratatui::Frame, area: Rect, active: TabKind, repo_na
         spans.push(Span::styled(format!(" {} ", kind.label()), style));
         spans.push(Span::raw(" "));
     }
-    spans.push(Span::styled(
-        format!("· {}", repo_name),
-        Style::default().fg(Color::DarkGray),
-    ));
     let chunks = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Min(0), Constraint::Length(FOXY_BADGE_WIDTH)])
@@ -557,16 +558,29 @@ fn draw_tab_bar(frame: &mut ratatui::Frame, area: Rect, active: TabKind, repo_na
     frame.render_widget(Paragraph::new(Line::from(foxy_badge_spans())), chunks[1]);
 }
 
-fn draw_footer(frame: &mut ratatui::Frame, area: Rect) {
+fn draw_footer(frame: &mut ratatui::Frame, area: Rect, detail_focused: bool) {
     let dim = |s: &str| Span::styled(s.to_string(), Style::default().fg(Color::DarkGray));
-    let spans = vec![
-        styled_key("Enter"),
-        dim(" open  "),
-        styled_key("Tab"),
-        dim(" next tab  "),
-        styled_key("Esc"),
-        dim(" quit"),
-    ];
+    let spans: Vec<Span<'static>> = if detail_focused {
+        vec![
+            styled_key("↑↓"),
+            dim(" scroll  "),
+            styled_key("←"),
+            dim(" back  "),
+            styled_key("Esc"),
+            dim(" quit"),
+        ]
+    } else {
+        vec![
+            styled_key("Enter"),
+            dim(" open  "),
+            styled_key("Tab"),
+            dim(" next tab  "),
+            styled_key("^R"),
+            dim(" refresh  "),
+            styled_key("Esc"),
+            dim(" quit"),
+        ]
+    };
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
@@ -762,137 +776,28 @@ pub(crate) fn focused_detail_block(focused: bool) -> ratatui::widgets::Block<'st
     block
 }
 
-/// Upper bound on rendered lines in the thread. Stops runaway allocation on
-/// bugs with very long histories — the user can still scroll within the cap.
-const MAX_THREAD_LINES: usize = 2000;
-
-pub(crate) fn push_comment_thread(lines: &mut Vec<Line<'static>>, comments: &[Comment], width: u16) {
-    // Comment 0 is the bug description, already shown as `bug.summary` above
-    // — skip it so we don't render the same text twice.
-    let visible: Vec<&Comment> = comments.iter().filter(|c| c.count != 0).collect();
-
-    if visible.is_empty() {
-        lines.push(Line::from(Span::styled(
-            "(no comments)",
-            Style::default()
-                .fg(Color::DarkGray)
-                .add_modifier(Modifier::ITALIC),
-        )));
-        return;
-    }
-
-    let start_len = lines.len();
-    for (i, comment) in visible.iter().enumerate() {
-        if lines.len().saturating_sub(start_len) >= MAX_THREAD_LINES {
-            let remaining = visible.len() - i;
-            lines.push(Line::from(""));
-            lines.push(comment_separator(width));
-            lines.push(Line::from(Span::styled(
-                format!("… {} more comment{} omitted", remaining, plural(remaining)),
-                Style::default()
-                    .fg(Color::DarkGray)
-                    .add_modifier(Modifier::ITALIC),
-            )));
-            break;
-        }
-        if i > 0 {
-            lines.push(Line::from(""));
-            lines.push(comment_separator(width));
-            lines.push(Line::from(""));
-        }
-        push_comment_header(lines, comment);
-        push_comment_body(lines, comment);
-    }
+/// Lower a Bugzilla `Comment` slice into the shared [`CommentView`] format,
+/// dropping comment `0` (the bug description — already shown above the
+/// thread as `bug.summary`) so the same text isn't rendered twice.
+fn bug_comment_views(comments: &[Comment]) -> Vec<CommentView> {
+    comments
+        .iter()
+        .filter(|c| c.count != 0)
+        .map(|c| CommentView {
+            author: nick_from_login(&c.creator),
+            timestamp: format_iso_short(&c.creation_time),
+            text: c.text.clone(),
+            is_private: c.is_private,
+        })
+        .collect()
 }
 
-/// Solid horizontal rule, centered, nearly full pane width with a one-column
-/// left/right margin. Falls back to a few chars when the pane is very narrow.
-fn comment_separator(width: u16) -> Line<'static> {
-    let rule_width = width.saturating_sub(2).max(8) as usize;
-    let pad = if width as usize > rule_width { (width as usize - rule_width) / 2 } else { 0 };
-    let rule = "━".repeat(rule_width);
-    Line::from(vec![
-        Span::raw(" ".repeat(pad)),
-        Span::styled(rule, Style::default().fg(Color::DarkGray)),
-    ])
-}
-
-fn push_comment_header(lines: &mut Vec<Line<'static>>, c: &Comment) {
-    let dim = Style::default().fg(Color::DarkGray);
-    let mut spans: Vec<Span<'static>> = Vec::new();
-
-    let label = if c.count == 0 {
-        Span::styled(
-            "Description",
-            Style::default()
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
-        )
-    } else {
-        Span::styled(
-            format!("#{}", c.count),
-            Style::default()
-                .fg(FOXY_MAGENTA)
-                .add_modifier(Modifier::BOLD),
-        )
-    };
-    spans.push(label);
-    spans.push(Span::styled("  ", dim));
-    spans.push(Span::styled(
-        nick_from_login(&c.creator),
-        Style::default()
-            .fg(Color::Yellow)
-            .add_modifier(Modifier::BOLD),
-    ));
-    if !c.creation_time.is_empty() {
-        spans.push(Span::styled(" · ", dim));
-        spans.push(Span::styled(format_iso_short(&c.creation_time), dim));
-    }
-    if c.is_private {
-        spans.push(Span::styled("  ", dim));
-        spans.push(Span::styled(
-            "private",
-            Style::default()
-                .fg(Color::Red)
-                .add_modifier(Modifier::BOLD),
-        ));
-    }
-    lines.push(Line::from(spans));
-    lines.push(Line::from(""));
-}
-
-fn push_comment_body(lines: &mut Vec<Line<'static>>, c: &Comment) {
-    if c.text.trim().is_empty() {
-        lines.push(Line::from(Span::styled(
-            "(empty)",
-            Style::default()
-                .fg(Color::DarkGray)
-                .add_modifier(Modifier::ITALIC),
-        )));
-        return;
-    }
-    for md_line in markdown::render(&c.text) {
-        lines.push(md_line);
-    }
-}
-
-/// `glob@mozilla.com` → `glob`. Plain logins are passed through.
-fn nick_from_login(login: &str) -> String {
-    login.split('@').next().unwrap_or(login).to_string()
-}
-
-/// `2026-01-15T12:34:56Z` → `2026-01-15 12:34`. Returns the input unchanged
-/// if the prefix doesn't look like ISO-8601.
-fn format_iso_short(s: &str) -> String {
-    if s.len() >= 16 && s.as_bytes().get(10) == Some(&b'T') {
-        format!("{} {}", &s[..10], &s[11..16])
-    } else {
-        s.to_string()
-    }
-}
-
-fn plural(n: usize) -> &'static str {
-    if n == 1 { "" } else { "s" }
+pub(crate) fn push_comment_thread(
+    lines: &mut Vec<Line<'static>>,
+    comments: &[Comment],
+    width: u16,
+) {
+    comments::push_thread(lines, &bug_comment_views(comments), width);
 }
 
 pub(crate) fn bug_status_style(status: &str) -> Style {

@@ -47,6 +47,21 @@ pub struct Revision {
     pub uri: String,
 }
 
+/// One entry in a revision's chronological discussion thread.
+///
+/// `transaction.search` returns many transaction kinds (accept, reject, diff
+/// updates, …); only `type=="comment"` carries actual review text and that's
+/// what this struct represents.
+#[derive(Debug, Clone)]
+pub struct RevisionComment {
+    pub author_phid: String,
+    /// Display nickname when resolvable; falls back to the raw PHID.
+    pub author: String,
+    /// Unix epoch seconds (Conduit's `dateCreated`).
+    pub date_created: i64,
+    pub text: String,
+}
+
 impl Revision {
     #[must_use]
     pub fn monogram(&self) -> String {
@@ -138,6 +153,143 @@ impl ConduitClient {
                 if rev.author_phid != user_phid {
                     out.push(rev);
                 }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Fetch a revision's discussion thread in chronological order.
+    ///
+    /// Calls `transaction.search` and keeps only `type=="comment"` entries,
+    /// dropping inline review notes and bookkeeping transactions (accepts,
+    /// diff updates, etc.). Author PHIDs are resolved to usernames in a
+    /// single batched `user.search`; resolution failures are non-fatal —
+    /// the raw PHID is used as the fallback display name.
+    ///
+    /// # Errors
+    /// Returns an error if the Conduit call fails or the response is malformed.
+    pub fn revision_comments(&self, monogram_or_phid: &str) -> Result<Vec<RevisionComment>> {
+        let params = [
+            (
+                "objectIdentifier".to_string(),
+                monogram_or_phid.to_string(),
+            ),
+            ("limit".to_string(), "100".to_string()),
+        ];
+        let body = self.call("transaction.search", &params)?;
+        let data = body
+            .get("data")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+
+        let mut comments: Vec<RevisionComment> = Vec::new();
+        let mut author_phids: std::collections::BTreeSet<String> =
+            std::collections::BTreeSet::new();
+        for tx in &data {
+            if tx.get("type").and_then(Value::as_str) != Some("comment") {
+                continue;
+            }
+            let Some(items) = tx.get("comments").and_then(Value::as_array) else {
+                continue;
+            };
+            // A comment transaction can carry multiple `comments` entries when
+            // the author edits — keep the highest non-removed version.
+            let mut latest: Option<&Value> = None;
+            let mut latest_version: i64 = -1;
+            for item in items {
+                if item
+                    .get("removed")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                {
+                    continue;
+                }
+                let v = item.get("version").and_then(Value::as_i64).unwrap_or(0);
+                if v >= latest_version {
+                    latest_version = v;
+                    latest = Some(item);
+                }
+            }
+            let Some(item) = latest else { continue };
+            let text = item
+                .get("content")
+                .and_then(|c| c.get("raw"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            if text.trim().is_empty() {
+                continue;
+            }
+            let author_phid = item
+                .get("authorPHID")
+                .and_then(Value::as_str)
+                .or_else(|| tx.get("authorPHID").and_then(Value::as_str))
+                .unwrap_or_default()
+                .to_string();
+            let date_created = item
+                .get("dateCreated")
+                .and_then(Value::as_i64)
+                .or_else(|| tx.get("dateCreated").and_then(Value::as_i64))
+                .unwrap_or(0);
+            if !author_phid.is_empty() {
+                author_phids.insert(author_phid.clone());
+            }
+            comments.push(RevisionComment {
+                author: author_phid.clone(),
+                author_phid,
+                date_created,
+                text,
+            });
+        }
+
+        if !author_phids.is_empty() {
+            let phids: Vec<String> = author_phids.into_iter().collect();
+            if let Ok(names) = self.user_names(&phids) {
+                for c in &mut comments {
+                    if let Some(name) = names.get(&c.author_phid) {
+                        c.author = name.clone();
+                    }
+                }
+            }
+        }
+
+        comments.sort_by_key(|c| c.date_created);
+        Ok(comments)
+    }
+
+    /// Batched PHID → username lookup via `user.search`. Returns a map keyed
+    /// by PHID; users that aren't in the response are simply absent.
+    fn user_names(&self, phids: &[String]) -> Result<HashMap<String, String>> {
+        if phids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut params: Vec<(String, String)> = Vec::with_capacity(phids.len() + 1);
+        for (i, phid) in phids.iter().enumerate() {
+            params.push((format!("constraints[phids][{}]", i), phid.clone()));
+        }
+        params.push(("limit".to_string(), "100".to_string()));
+        let body = self.call("user.search", &params)?;
+        let data = body
+            .get("data")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let mut out: HashMap<String, String> = HashMap::new();
+        for user in &data {
+            let phid = user
+                .get("phid")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let username = user
+                .get("fields")
+                .and_then(|f| f.get("username"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            if !phid.is_empty() && !username.is_empty() {
+                out.insert(phid, username);
             }
         }
         Ok(out)
