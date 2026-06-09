@@ -4,9 +4,11 @@
 //! upstream [`worktree`] crate adding `switch`/`clear`/`mach`/`patch`/`bug`
 //! subcommands and Bugzilla/Phabricator/Mozilla integration.
 //!
-//! Storage layout is upstream's centralized
-//! `$WORKTREE_STORAGE_ROOT/<repo>/<feature>/` (default `~/.worktrees`); set
-//! `WORKTREE_STORAGE_ROOT` to point at `~/firefox/.worktrees` for Firefox use.
+//! Always operates on a single Firefox source checkout. Set
+//! `$FIREFOX_SOURCE` to point at it, or rely on the platform default —
+//! `~/firefox` on macOS, `/firefox` on Linux, `C:\mozilla-source` on
+//! Windows. Worktrees are stored under upstream's centralized
+//! `$WORKTREE_STORAGE_ROOT/<repo>/<feature>/` (default `~/.worktrees`).
 
 pub use worktree::{config, git, selection, storage, traits};
 
@@ -16,6 +18,7 @@ pub mod git_create;
 pub mod markdown;
 pub mod mozilla;
 pub mod phabricator;
+pub mod presets;
 pub mod progress;
 pub mod storage_ctx;
 pub mod ui;

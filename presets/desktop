@@ -1,0 +1,12 @@
+# fxy sparse-checkout preset: desktop
+#
+# A full COMPILING desktop Firefox build. The compiler needs the C/C++/Rust
+# sources, so this keeps them and only sheds the Android/mobile surface on top
+# of the `base` data cut. The win here is modest — a compiling build needs
+# nearly all of the tree. Validate once with `mach build` for your config.
+
+%include base
+
+# Android/GeckoView surface. A desktop build's moz.build graph does not descend
+# into mobile/ (DIRS are gated on MOZ_BUILD_APP), so its source is unused here.
+!/mobile/

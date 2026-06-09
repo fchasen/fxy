@@ -2,6 +2,7 @@ pub mod browser;
 pub mod bug;
 pub mod bug_list;
 pub mod claude;
+pub mod create;
 pub mod init;
 pub mod mach;
 pub mod open;

@@ -9,7 +9,8 @@ use anyhow::{Context, Result};
 use std::path::PathBuf;
 
 use crate::git_create::{GitProgress, create_worktree_with_progress};
-use crate::mozilla::{BrandingPrep, prepare_branding};
+use crate::mozilla::{BrandingPrep, copy_mozconfig_from_origin, prepare_branding};
+use crate::presets;
 use crate::progress::{Spinner, with_silenced_stdout};
 use crate::storage_ctx::StorageCtx;
 use worktree::commands::remove;
@@ -22,18 +23,24 @@ pub struct BugWorktree {
 
 /// Open the worktree for `bug_id`, creating it (and the `bug/<id>` branch) if
 /// it doesn't already exist. When `local_branding` is true, also seed
-/// `browser/branding/local/` for a per-worktree build name.
+/// `browser/branding/local/` for a per-worktree build name. When `preset` is
+/// set, create the worktree as a sparse checkout (see [`crate::presets`]).
 ///
 /// # Errors
-/// Returns an error if the bug id is invalid, worktree creation fails, or
-/// branding prep fails. On failure during creation the partial worktree is
-/// rolled back.
-pub fn open_or_create_bug_worktree(bug_id_input: &str, local_branding: bool) -> Result<BugWorktree> {
+/// Returns an error if the bug id is invalid, the preset is unknown, worktree
+/// creation fails, or branding prep fails. On failure during creation the
+/// partial worktree is rolled back.
+pub fn open_or_create_bug_worktree(
+    bug_id_input: &str,
+    local_branding: bool,
+    preset: Option<&str>,
+) -> Result<BugWorktree> {
     let bug_id = parse_bug_id(bug_id_input)?;
     let feature_name = format!("bug-{}", bug_id);
     let branch_name = format!("bug/{}", bug_id);
+    let sparse = presets::patterns_for(preset)?;
 
-    let ctx = StorageCtx::from_cwd()?;
+    let ctx = StorageCtx::discover()?;
     let worktree_path = ctx.get_worktree_path(&feature_name);
 
     if worktree_path.exists() {
@@ -48,13 +55,19 @@ pub fn open_or_create_bug_worktree(bug_id_input: &str, local_branding: bool) -> 
 
     let spinner = Spinner::start(format!("bug {} — creating worktree", bug_id));
 
-    let create_result =
-        create_worktree_with_progress(&ctx, &feature_name, Some(&branch_name), None, |p| match p {
+    let create_result = create_worktree_with_progress(
+        &ctx,
+        &feature_name,
+        Some(&branch_name),
+        None,
+        sparse.as_deref(),
+        |p| match p {
             GitProgress::UpdatingFiles { current, total, .. } => {
                 spinner.progress(current, total, format!("bug {} — creating worktree", bug_id));
             }
             GitProgress::Message(_) => {}
-        });
+        },
+    );
     if let Err(e) = create_result {
         spinner.finish_err(format!("bug {} — failed to create worktree", bug_id));
         return Err(e).with_context(|| format!("Failed to create worktree for bug {}", bug_id));
@@ -73,6 +86,8 @@ pub fn open_or_create_bug_worktree(bug_id_input: &str, local_branding: bool) -> 
             spinner.finish_err(format!("bug {} — branding prep failed", bug_id));
             return Err(e.context("Failed to prepare branding"));
         }
+    } else {
+        copy_mozconfig_from_origin(&ctx.repo_path, &worktree_path);
     }
 
     spinner.finish_ok(format!("{} → {}", feature_name, worktree_path.display()));

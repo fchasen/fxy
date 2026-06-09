@@ -8,6 +8,12 @@
 //! public helpers (`inherit_config`, `create_symlinks`, `copy_config_files`,
 //! `store_worktree_origin`, `run_on_create_hooks`) for everything that comes
 //! after the checkout, so behavior matches `create::create_worktree`.
+//!
+//! When `sparse_patterns` are supplied (see [`crate::presets`]), a non-cone
+//! `git sparse-checkout set` runs between the `--no-checkout` setup and the
+//! populating `reset --hard`, so only the matching subset of the Firefox tree
+//! is materialized. Sparse config is per-worktree (`extensions.worktreeConfig`),
+//! leaving the source checkout and other worktrees untouched.
 
 use anyhow::{Context, Result};
 use std::io::{BufReader, Read};
@@ -33,15 +39,21 @@ pub enum GitProgress {
 /// progress line, then run the same post-create steps as the worktree crate's
 /// `create::create_worktree`.
 ///
+/// When `sparse_patterns` is `Some`, the worktree is configured as a non-cone
+/// sparse checkout with those patterns before its files are populated, so only
+/// the matching subset is written to disk.
+///
 /// # Errors
 /// - Feature name invalid, worktree path already taken, parent dir can't be created
 /// - `git worktree add` exits non-zero
+/// - `git sparse-checkout set` exits non-zero
 /// - Any post-create step fails
 pub fn create_worktree_with_progress(
     ctx: &StorageCtx,
     feature_name: &str,
     branch: Option<&str>,
     from: Option<&str>,
+    sparse_patterns: Option<&[String]>,
     mut on_progress: impl FnMut(GitProgress),
 ) -> Result<PathBuf> {
     WorktreeStorage::validate_feature_name(feature_name)?;
@@ -74,6 +86,7 @@ pub fn create_worktree_with_progress(
         head,
         &worktree_path,
         from,
+        sparse_patterns,
         &mut on_progress,
     )?;
 
@@ -111,6 +124,7 @@ fn run_git_worktree_add(
     head: Head<'_>,
     worktree_path: &Path,
     from: Option<&str>,
+    sparse_patterns: Option<&[String]>,
     on_progress: &mut dyn FnMut(GitProgress),
 ) -> Result<()> {
     // Step 1 — create the worktree linkage without populating files. Fast.
@@ -157,6 +171,16 @@ fn run_git_worktree_add(
         );
     }
 
+    // Step 1.5 — narrow the worktree to a sparse subset before populating it,
+    // so the reset in step 2 only writes the matching files. Per-worktree
+    // config (extensions.worktreeConfig) keeps the source checkout full.
+    if let Some(patterns) = sparse_patterns.filter(|p| !p.is_empty()) {
+        if let Err(e) = apply_sparse_checkout(worktree_path, patterns) {
+            remove_worktree_shell(repo_path, worktree_path);
+            return Err(e);
+        }
+    }
+
     // Step 2 — populate index + worktree from HEAD, with parallel workers.
     // `git reset --hard` emits `Updating files: N% (X/Y)` progress to stderr
     // even when piped (it doesn't take or need `--progress`), and parallel-
@@ -187,17 +211,7 @@ fn run_git_worktree_add(
     let status = child.wait().context("Failed to wait on `git reset`")?;
     if !status.success() {
         // Roll back the empty worktree shell created in step 1.
-        let _ = Command::new("git")
-            .arg("-C")
-            .arg(repo_path)
-            .arg("worktree")
-            .arg("remove")
-            .arg("--force")
-            .arg(worktree_path)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        remove_worktree_shell(repo_path, worktree_path);
         let detail = if messages.is_empty() {
             String::new()
         } else {
@@ -210,6 +224,67 @@ fn run_git_worktree_add(
         );
     }
     Ok(())
+}
+
+/// Configure `worktree_path` as a non-cone sparse checkout with `patterns`,
+/// feeding them to `git sparse-checkout set --stdin`. Run after the
+/// `--no-checkout` setup and before the populating `reset --hard`, so the reset
+/// only materializes matching files. Non-cone mode is required: the buildable
+/// presets carve subtrees and file extensions out of an otherwise-full tree,
+/// which cone mode (directory allowlist) cannot express.
+fn apply_sparse_checkout(worktree_path: &Path, patterns: &[String]) -> Result<()> {
+    use std::io::Write;
+
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(worktree_path)
+        .arg("sparse-checkout")
+        .arg("set")
+        .arg("--no-cone")
+        .arg("--stdin")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("Failed to spawn `git sparse-checkout set`")?;
+
+    {
+        let mut stdin = child
+            .stdin
+            .take()
+            .context("Failed to open `git sparse-checkout` stdin")?;
+        for pattern in patterns {
+            writeln!(stdin, "{pattern}").context("Failed to write sparse-checkout pattern")?;
+        }
+    }
+
+    let out = child
+        .wait_with_output()
+        .context("Failed to wait on `git sparse-checkout set`")?;
+    if !out.status.success() {
+        anyhow::bail!(
+            "`git sparse-checkout set` exited {}: {}",
+            out.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    Ok(())
+}
+
+/// Best-effort removal of the worktree shell created by `--no-checkout`, used
+/// to roll back when a later step fails.
+fn remove_worktree_shell(repo_path: &Path, worktree_path: &Path) {
+    let _ = Command::new("git")
+        .arg("-C")
+        .arg(repo_path)
+        .arg("worktree")
+        .arg("remove")
+        .arg("--force")
+        .arg(worktree_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 /// Read git's stderr byte-stream, splitting on both `\r` (in-place progress

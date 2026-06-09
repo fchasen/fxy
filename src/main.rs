@@ -6,10 +6,10 @@ use fxy::commands::browser::{self, TabKind, UnifiedAction};
 use fxy::commands::bug_list::{self, BugListAction};
 use fxy::commands::init::Shell;
 use fxy::commands::patch::PatchOptions;
-use fxy::commands::{bug, claude, init, mach, open, patch, resolve, submit, switch};
+use fxy::commands::{bug, claude, create, init, mach, open, patch, resolve, submit, switch};
 use fxy::git::GitRepo;
 use fxy::phabricator::ConduitClient;
-use fxy::storage_ctx::StorageCtx;
+use fxy::storage_ctx::{self, StorageCtx};
 use fxy::ui;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -38,6 +38,11 @@ enum Commands {
         interactive_from: bool,
         #[arg(long, hide = true)]
         list_from_completions: bool,
+        /// Sparse-checkout preset for the new worktree (e.g. `frontend`,
+        /// `desktop`, `base`, `auto`; `full` for no sparse). Defaults to
+        /// `$FOXY_SPARSE_PRESET`.
+        #[arg(long, env = "FOXY_SPARSE_PRESET")]
+        preset: Option<String>,
     },
     /// List worktrees for the current repository
     #[command(visible_alias = "ls")]
@@ -134,6 +139,11 @@ enum Commands {
         /// binary. Off by default.
         #[arg(long)]
         local_branding: bool,
+        /// Sparse-checkout preset for the new worktree (e.g. `frontend`,
+        /// `desktop`, `base`; `full` for no sparse). Defaults to
+        /// `$FOXY_SPARSE_PRESET`.
+        #[arg(long, env = "FOXY_SPARSE_PRESET")]
+        preset: Option<String>,
         #[arg(long, value_hint = ValueHint::FilePath)]
         moz_phab: Option<PathBuf>,
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -210,7 +220,7 @@ enum BrowserOutcome {
 }
 
 fn open_unified(default_tab: TabKind) -> Result<BrowserOutcome> {
-    let ctx = StorageCtx::from_cwd()?;
+    let ctx = StorageCtx::discover()?;
     let phabricator = ConduitClient::from_env().ok();
     let bugzilla = BugzillaClient::from_env().ok();
     let action = browser::browse(&ctx, default_tab, phabricator.as_ref(), bugzilla.as_ref())?;
@@ -238,7 +248,7 @@ fn open_unified(default_tab: TabKind) -> Result<BrowserOutcome> {
 /// Open the `fxy bug list` browser and act on the result. Returns the
 /// exit code the CLI should propagate. `Quit` exits with 0 and no output.
 fn run_bug_list() -> Result<u8> {
-    let ctx = StorageCtx::from_cwd()?;
+    let ctx = StorageCtx::discover()?;
     let bugzilla = BugzillaClient::from_env().ok();
     let action = bug_list::browse(&ctx, bugzilla.as_ref())?;
     match action {
@@ -248,7 +258,7 @@ fn run_bug_list() -> Result<u8> {
             Ok(0)
         }
         BugListAction::OpenBug(raw) => {
-            let result = bug::open_or_create_bug_worktree(&raw, false)?;
+            let result = bug::open_or_create_bug_worktree(&raw, false, env_preset().as_deref())?;
             println!("cd {}", ui::shell_quote(&result.path.display().to_string()));
             Ok(0)
         }
@@ -280,6 +290,7 @@ fn dispatch_simple(outcome: BrowserOutcome) -> Result<u8> {
                 safe_mode: false,
                 force_vcs: false,
                 local_branding: false,
+                preset: env_preset(),
                 moz_phab: None,
                 extra_args: Vec::new(),
             })?;
@@ -316,7 +327,7 @@ fn dispatch_simple(outcome: BrowserOutcome) -> Result<u8> {
             Ok(0)
         }
         BrowserOutcome::OpenBug(raw) => {
-            let result = bug::open_or_create_bug_worktree(&raw, false)?;
+            let result = bug::open_or_create_bug_worktree(&raw, false, env_preset().as_deref())?;
             println!("cd {}", ui::shell_quote(&result.path.display().to_string()));
             Ok(0)
         }
@@ -398,15 +409,37 @@ fn split_target_worktree(mut args: Vec<String>) -> (Option<PathBuf>, Vec<String>
     (None, args)
 }
 
-/// `Commands::Bug` uses `external_subcommand`, so flags after the bug id
-/// arrive as raw strings. We support `--local-branding` (off by default) and
-/// reject anything else to avoid silently dropping typos.
-fn parse_bug_id_args(args: &[String]) -> Result<(String, bool)> {
+/// The default sparse-checkout preset from `$FOXY_SPARSE_PRESET`, used by
+/// worktree-creating paths that have no explicit `--preset` flag (the bug/patch
+/// browsers). Trimmed; empty is treated as unset.
+fn env_preset() -> Option<String> {
+    std::env::var("FOXY_SPARSE_PRESET")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// `Commands::Bug` uses `external_subcommand`, so flags after the bug id arrive
+/// as raw strings. We support `--local-branding` (off by default) and
+/// `--preset <name>` (defaulting to `$FOXY_SPARSE_PRESET`), and reject anything
+/// else to avoid silently dropping typos.
+fn parse_bug_id_args(args: &[String]) -> Result<(String, bool, Option<String>)> {
     let mut id: Option<String> = None;
     let mut local_branding = false;
-    for arg in args {
+    let mut preset: Option<String> = None;
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--local-branding" => local_branding = true,
+            "--preset" => {
+                let value = iter.next().ok_or_else(|| {
+                    anyhow::anyhow!("--preset requires a value. Run `fxy bug --help`.")
+                })?;
+                preset = Some(value.clone());
+            }
+            s if s.starts_with("--preset=") => {
+                preset = Some(s.trim_start_matches("--preset=").to_string());
+            }
             s if s.starts_with('-') => {
                 anyhow::bail!("Unknown flag '{}'. Run `fxy bug --help`.", s);
             }
@@ -422,11 +455,11 @@ fn parse_bug_id_args(args: &[String]) -> Result<(String, bool)> {
     let id = id.ok_or_else(|| {
         anyhow::anyhow!("Expected a bug id or `list`. Run `fxy bug --help`.")
     })?;
-    Ok((id, local_branding))
+    Ok((id, local_branding, preset.or_else(env_preset)))
 }
 
 fn remove_worktree_quiet(feature: &str) -> Result<()> {
-    let ctx = StorageCtx::from_cwd()?;
+    let ctx = StorageCtx::discover()?;
     let worktree_path = ctx.get_worktree_path(feature);
     if !worktree_path.exists() {
         anyhow::bail!("Worktree path does not exist: {}", worktree_path.display());
@@ -461,6 +494,12 @@ fn main() -> ExitCode {
 fn run() -> Result<u8> {
     let cli = Cli::parse();
 
+    storage_ctx::capture_original_cwd();
+    let firefox_source = storage_ctx::firefox_source()?;
+    std::env::set_current_dir(&firefox_source).with_context(|| {
+        format!("Failed to enter Firefox source at {}", firefox_source.display())
+    })?;
+
     let Some(command) = cli.command else {
         return dispatch_simple(open_unified(TabKind::Worktrees)?);
     };
@@ -472,10 +511,23 @@ fn run() -> Result<u8> {
             from,
             interactive_from,
             list_from_completions,
+            preset,
         } => {
             if list_from_completions {
                 wt::create::list_git_ref_completions()?;
                 return Ok(0);
+            }
+
+            // A preset routes through fxy's sparse-aware create (the upstream
+            // crate has no sparse support); plain create keeps upstream behavior.
+            if let Some(patterns) = fxy::presets::patterns_for(preset.as_deref())? {
+                return create::create_sparse(
+                    feature_name.as_deref(),
+                    branch.as_deref(),
+                    from.as_deref(),
+                    &patterns,
+                )
+                .map(|()| 0);
             }
 
             match (feature_name, branch, from, interactive_from) {
@@ -518,8 +570,6 @@ fn run() -> Result<u8> {
             interactive,
             list_completions,
         } => {
-            let repo_path = StorageCtx::from_cwd()?.repo_path;
-            std::env::set_current_dir(&repo_path)?;
             wt::remove::remove_worktree(
                 target.as_deref(),
                 delete_branch,
@@ -577,6 +627,7 @@ fn run() -> Result<u8> {
             safe_mode,
             force_vcs,
             local_branding,
+            preset,
             moz_phab,
             extra_args,
         } => {
@@ -609,6 +660,7 @@ fn run() -> Result<u8> {
                 safe_mode,
                 force_vcs,
                 local_branding,
+                preset,
                 moz_phab,
                 extra_args,
             })?;
@@ -616,8 +668,9 @@ fn run() -> Result<u8> {
         Commands::Bug { cmd } => match cmd {
             None | Some(BugCmd::List) => return run_bug_list(),
             Some(BugCmd::Id(args)) => {
-                let (raw, local_branding) = parse_bug_id_args(&args)?;
-                let result = bug::open_or_create_bug_worktree(&raw, local_branding)?;
+                let (raw, local_branding, preset) = parse_bug_id_args(&args)?;
+                let result =
+                    bug::open_or_create_bug_worktree(&raw, local_branding, preset.as_deref())?;
                 println!("cd {}", ui::shell_quote(&result.path.display().to_string()));
             }
         },

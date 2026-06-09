@@ -41,6 +41,7 @@ fn run_in_worktree(
     let mut cmd = assert_cmd::Command::cargo_bin("fxy-bin").unwrap();
     cmd.current_dir(wt)
         .env("WORKTREE_STORAGE_ROOT", env.storage_root.path())
+        .env("FIREFOX_SOURCE", env.repo_dir.path())
         .env("MOZ_PHAB", moz_phab)
         .args(args);
     cmd
@@ -141,18 +142,21 @@ fn submit_unknown_id_falls_back_to_cwd_worktree() -> Result<()> {
 }
 
 #[test]
-fn submit_errors_when_not_in_a_worktree() -> Result<()> {
+fn submit_outside_worktree_falls_back_to_firefox_source() -> Result<()> {
+    // From outside any worktree, `submit` targets the configured Firefox
+    // source root.
     let env = CliTestEnvironment::new()?;
     let moz_phab = install_fake_moz_phab(0)?;
     let mut cmd = assert_cmd::Command::cargo_bin("fxy-bin")?;
     let outside = env.storage_root.path();
     cmd.current_dir(outside)
         .env("WORKTREE_STORAGE_ROOT", env.storage_root.path())
+        .env("FIREFOX_SOURCE", env.repo_dir.path())
         .env("MOZ_PHAB", &moz_phab.path)
         .args(["submit"]);
     cmd.assert()
-        .failure()
-        .stderr(predicate::str::contains("Could not resolve a worktree"));
+        .success()
+        .stdout(predicate::str::contains("moz-phab called: submit"));
     Ok(())
 }
 

@@ -20,7 +20,7 @@ pub fn resolve_worktree_target(
     list_completions: bool,
     provider: &dyn SelectionProvider,
 ) -> Result<Option<PathBuf>> {
-    let ctx = StorageCtx::from_cwd()?;
+    let ctx = StorageCtx::discover()?;
 
     if list_completions {
         for feature_name in available_worktrees(&ctx)? {
@@ -48,7 +48,7 @@ pub fn resolve_worktree_target(
 /// # Errors
 /// Returns an error if storage access fails.
 pub fn try_resolve_worktree(target: &str) -> Result<Option<PathBuf>> {
-    let ctx = StorageCtx::from_cwd()?;
+    let ctx = StorageCtx::discover()?;
     let feature_names = available_worktrees(&ctx)?;
 
     if feature_names.iter().any(|n| n == target) {

@@ -2,10 +2,13 @@ use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::storage_ctx::{firefox_source, original_cwd};
+
 /// Run `<worktree>/mach <args...>` with stdio inherited.
 ///
-/// When `worktree` is `None`, the worktree enclosing the current working
-/// directory is used (resolved via `git2::Repository::discover`).
+/// When `worktree` is `None`, falls back to the worktree enclosing the
+/// current working directory, then to the configured `$FIREFOX_SOURCE`
+/// root.
 ///
 /// # Errors
 /// Returns an error if no worktree can be resolved, if there's no executable
@@ -33,25 +36,23 @@ fn current_worktree_root(start: &Path) -> Option<PathBuf> {
     repo.workdir().map(Path::to_path_buf)
 }
 
-/// Resolve a worktree root: pass-through when `Some`, else discover from cwd.
+/// Resolve a worktree root: pass-through when `Some`, else discover from cwd,
+/// else fall back to the configured `$FIREFOX_SOURCE` root.
 ///
 /// # Errors
-/// Returns an error when no worktree can be resolved from the current
-/// directory.
+/// Returns an error when no worktree can be resolved.
 pub fn resolve_worktree_root(worktree: Option<&Path>) -> Result<PathBuf> {
-    match worktree {
-        Some(p) => Ok(p.to_path_buf()),
-        None => {
-            let cwd =
-                std::env::current_dir().context("Failed to get current working directory")?;
-            current_worktree_root(&cwd).ok_or_else(|| {
-                anyhow::anyhow!(
-                    "Could not resolve a worktree from {}. Run from inside a git worktree.",
-                    cwd.display()
-                )
-            })
-        }
+    if let Some(p) = worktree {
+        return Ok(p.to_path_buf());
     }
+    let start = original_cwd().map_or_else(
+        || std::env::current_dir().context("Failed to get current working directory"),
+        Ok,
+    )?;
+    if let Some(p) = current_worktree_root(&start) {
+        return Ok(p);
+    }
+    firefox_source()
 }
 
 /// Paths changed by `HEAD` relative to its first parent. For a root commit,

@@ -27,6 +27,12 @@ Add this to your shell startup file (`~/.zshrc`, `~/.bashrc`, `~/.config/fish/co
 
 ## Concepts
 
+- **Firefox source checkout** is resolved once per invocation, *not* from your cwd. Order: `$FIREFOX_SOURCE`, then the platform default:
+    - macOS: `~/firefox`
+    - Linux: `/firefox`
+    - Windows: `C:\mozilla-source`
+
+  Set `$FIREFOX_SOURCE` if your checkout lives elsewhere. fxy refuses to run if the resolved path doesn't exist.
 - **Worktrees** live at `<repo>/.worktrees/<feature>/`. `.worktrees/` is added to `<repo>/.git/info/exclude` on first `create`, so it stays out of `git status` without polluting `.gitignore`.
 - **Active worktree** is held in three env vars: `$FOXY_ROOT`, `$FOXY_ACTIVE`, `$FOXY_NAME`. `switch` sets them; `clear` unsets them. The shell wrapper `eval`s the binary's output.
 - **`jump` vs `switch`**: `jump` changes your shell's directory (`cd`). `switch` only sets the active env vars — your cwd doesn't change. `mach` / `build` / `test` operate on `$FOXY_ACTIVE`.
@@ -80,6 +86,52 @@ This:
 If `moz-phab` fails, the worktree is removed. Pass `--switch` to also set the active worktree on success.
 
 `moz-phab` is resolved in this order: `--moz-phab <path>`, `$MOZ_PHAB`, `$PATH`, then the macOS Python user-base fallbacks (`~/Library/Python/{3.13,3.12,3.11,3.10}/bin/moz-phab`).
+
+## Sparse-checkout presets
+
+`fxy create`, `fxy bug`, and `fxy patch` accept `--preset <name>` to create the
+worktree as a sparse checkout — only a buildable subset of the ~467k-file
+Firefox tree is written to disk. Sparse config is **per-worktree**
+(`extensions.worktreeConfig`), so the source checkout and other worktrees are
+untouched.
+
+```sh
+fxy bug 1900001 --preset frontend       # leanest; for artifact builds
+fxy patch D123456 --preset desktop       # full compiling desktop build
+fxy create feature-x main --preset auto  # pick a preset from the mozconfig
+```
+
+### How a preset is picked
+
+Selection is **explicit** — there's no automatic narrowing unless you ask for
+it. In precedence order:
+
+1. `--preset <name>` on the command line.
+2. `$FOXY_SPARSE_PRESET` (a default applied to every create/bug/patch).
+3. Otherwise no preset → the full tree (today's behavior).
+
+The special name **`auto`** lets fxy choose for you by reading the origin
+`mozconfig`: `frontend` when it enables artifact builds (`ac_add_options
+--enable-artifact-builds`), otherwise the always-build-safe `base`. Set
+`FOXY_SPARSE_PRESET=auto` to make every new worktree self-select.
+
+| Preset | What it keeps | Build type | Footprint |
+|---|---|---|---|
+| `auto` | Picks `frontend` or `base` from the mozconfig | (resolved) | (resolved) |
+| `frontend` (alias `artifact`) | Whole tree minus all C/C++/Rust source and WPT/docs | **Artifact only** (`--enable-artifact-builds`) | ~247k files (≈47% smaller) |
+| `desktop` | Compiling desktop tree minus `mobile/` and WPT/docs | Full compiling build | modest |
+| `base` | Whole tree minus WPT (`testing/web-platform/tests/`) and docs | Any | ~308k files |
+| `full` / `none` | Everything (no sparse) | Any | full |
+
+`frontend` works **only** with `ac_add_options --enable-artifact-builds` in the
+worktree mozconfig — artifact builds download the compiled core and skip the
+compile and header-export tiers, so the absent C++ sources are never read. A
+non-artifact `mach build` in a `frontend` worktree will fail.
+
+Presets are plain text files of non-cone `git sparse-checkout` patterns
+(gitignore-style; `%include <name>` composes them). The built-ins live in
+`presets/`; drop a file at `<config-dir>/fxy/sparse-presets/<name>` to add or
+override one.
 
 ## `.worktree-config.toml`
 

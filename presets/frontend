@@ -1,0 +1,25 @@
+# fxy sparse-checkout preset: frontend  (alias: artifact)
+#
+# The leanest tree that still completes an ARTIFACT build. Artifact builds
+# download the prebuilt compiled core and skip the compile, rust, and
+# dist/include header-export tiers, so no C/C++/Rust source or header is ever
+# read locally. Measured floor: ~252k on-disk files (~46% smaller than full).
+#
+# REQUIRES `ac_add_options --enable-artifact-builds` in the worktree mozconfig.
+# A non-artifact `mach build` here WILL fail — the C++ sources are absent.
+
+%include base
+
+# Compiled-language sources and headers — supplied by the downloaded artifact.
+!*.cpp
+!*.cc
+!*.cxx
+!*.c
+!*.h
+!*.hpp
+!*.hxx
+!*.rs
+!*.S
+!*.asm
+!*.m
+!*.mm

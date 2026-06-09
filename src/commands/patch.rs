@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::git_create::{GitProgress, create_worktree_with_progress};
-use crate::mozilla::{BrandingPrep, prepare_branding, resolve_moz_phab};
+use crate::mozilla::{BrandingPrep, copy_mozconfig_from_origin, prepare_branding, resolve_moz_phab};
+use crate::presets;
 use crate::progress::{Spinner, with_silenced_stdout};
 use crate::storage_ctx::StorageCtx;
 use crate::ui;
@@ -27,6 +28,9 @@ pub struct PatchOptions {
     /// build produces a distinctly-named binary. Off by default; opt in via
     /// `--local-branding`.
     pub local_branding: bool,
+    /// Sparse-checkout preset for the new worktree (see [`crate::presets`]).
+    /// `None` (or `full`/`none`) checks out the whole tree.
+    pub preset: Option<String>,
 }
 
 /// Apply a Phabricator revision into a new worktree.
@@ -42,8 +46,9 @@ pub fn apply_patch(opts: PatchOptions) -> Result<()> {
         .clone()
         .unwrap_or_else(|| format!("patch-{}", revision.monogram));
     let branch_name = format!("phab/{}", revision.monogram);
+    let sparse = presets::patterns_for(opts.preset.as_deref())?;
 
-    let ctx = StorageCtx::from_cwd()?;
+    let ctx = StorageCtx::discover()?;
     let git_repo = GitRepo::open(&ctx.repo_path)?;
     let moz_phab = resolve_moz_phab(opts.moz_phab.as_deref())?;
     let worktree_path = ctx.get_worktree_path(&feature_name);
@@ -81,6 +86,7 @@ pub fn apply_patch(opts: PatchOptions) -> Result<()> {
             &feature_name,
             None,
             None,
+            sparse.as_deref(),
             |p| match p {
                 GitProgress::UpdatingFiles { current, total, .. } => {
                     spinner.progress(current, total, format!("{} — creating worktree", mono));
@@ -109,6 +115,8 @@ pub fn apply_patch(opts: PatchOptions) -> Result<()> {
             spinner.finish_err(format!("{} — branding prep failed", revision.monogram));
             return Err(e.context("Failed to prepare branding"));
         }
+    } else {
+        copy_mozconfig_from_origin(&ctx.repo_path, &worktree_path);
     }
 
     spinner.next(format!("{} — applying patch", revision.monogram));

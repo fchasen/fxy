@@ -1,15 +1,17 @@
 use anyhow::{Context, Result};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use crate::bugzilla::BugzillaClient;
+use crate::commands::mach::resolve_worktree_root;
 
 const CLAUDE_BIN: &str = "claude";
 const DEFAULT_PHAB_HOST: &str = "https://phabricator.services.mozilla.com";
 const DEFAULT_BUGZILLA_HOST: &str = "https://bugzilla.mozilla.org";
 
-/// Run `claude <args...>` inside `worktree` (or the cwd-enclosing worktree
-/// when `worktree` is `None`) with stdio inherited.
+/// Run `claude <args...>` inside `worktree` (or the resolved worktree when
+/// `worktree` is `None` — see [`resolve_worktree_root`]) with stdio
+/// inherited.
 ///
 /// When the caller passes no args, an initial prompt is derived from the
 /// worktree directory name: `patch-D<id>` → `Review <phab-url>`,
@@ -38,24 +40,6 @@ pub fn run_claude(worktree: Option<&Path>, args: &[String]) -> Result<i32> {
         .with_context(|| format!("Failed to spawn '{CLAUDE_BIN}' — is it on $PATH?"))?;
 
     Ok(status.code().unwrap_or(1))
-}
-
-fn resolve_worktree_root(worktree: Option<&Path>) -> Result<PathBuf> {
-    match worktree {
-        Some(p) => Ok(p.to_path_buf()),
-        None => {
-            let cwd =
-                std::env::current_dir().context("Failed to get current working directory")?;
-            let repo = git2::Repository::discover(&cwd).ok();
-            repo.and_then(|r| r.workdir().map(Path::to_path_buf))
-                .ok_or_else(|| {
-                    anyhow::anyhow!(
-                        "Could not resolve a worktree from {}. Run from inside a git worktree.",
-                        cwd.display()
-                    )
-                })
-        }
-    }
 }
 
 /// Build the initial prompt for a worktree, or `None` if the directory name

@@ -57,6 +57,30 @@ pub fn prepare_branding(prep: &BrandingPrep) -> Result<()> {
     Ok(())
 }
 
+/// Copy `<origin>/mozconfig` into `<worktree>/mozconfig` if the worktree
+/// doesn't already have one and the origin does. No-op otherwise — this is
+/// the "best-effort" entry point used by worktree creators that don't run the
+/// full branding flow. Copy failures are logged and swallowed; nothing else
+/// in worktree setup should be blocked by a missing mozconfig.
+pub fn copy_mozconfig_from_origin(origin: &Path, worktree: &Path) {
+    let target = worktree.join("mozconfig");
+    if target.exists() {
+        return;
+    }
+    let source = origin.join("mozconfig");
+    if !source.is_file() {
+        return;
+    }
+    if let Err(e) = std::fs::copy(&source, &target) {
+        eprintln!(
+            "⚠ Failed to copy {} → {} ({}).",
+            source.display(),
+            target.display(),
+            e
+        );
+    }
+}
+
 /// Ensure the worktree has a `mozconfig`.
 ///
 /// Order of preference:
@@ -69,24 +93,10 @@ pub fn prepare_branding(prep: &BrandingPrep) -> Result<()> {
 /// Copy failures are downgraded to a warning + empty fallback. A failing
 /// `mozconfig` sync should not abort branding setup.
 fn ensure_mozconfig(origin: &Path, worktree: &Path) -> Result<()> {
+    copy_mozconfig_from_origin(origin, worktree);
     let target = worktree.join("mozconfig");
     if target.exists() {
         return Ok(());
-    }
-
-    let source = origin.join("mozconfig");
-    if source.is_file() {
-        match std::fs::copy(&source, &target) {
-            Ok(_) => return Ok(()),
-            Err(e) => {
-                eprintln!(
-                    "⚠ Failed to copy {} → {} ({}). Falling back to empty mozconfig.",
-                    source.display(),
-                    target.display(),
-                    e
-                );
-            }
-        }
     }
 
     std::fs::write(&target, "")

@@ -59,7 +59,9 @@ impl CliTestEnvironment {
     }
 
     /// Spawn a `fxy-bin` invocation rooted at the test repo with
-    /// `WORKTREE_STORAGE_ROOT` pointing at this test's storage dir.
+    /// `WORKTREE_STORAGE_ROOT` pointing at this test's storage dir and
+    /// `FIREFOX_SOURCE` pointing at the test repo (fxy always operates
+    /// on a single configured checkout).
     ///
     /// # Errors
     /// Returns an error if the binary can't be located.
@@ -67,7 +69,8 @@ impl CliTestEnvironment {
         let mut cmd = assert_cmd::Command::cargo_bin("fxy-bin")
             .context("Failed to find fxy-bin binary")?;
         cmd.current_dir(self.repo_dir.path())
-            .env("WORKTREE_STORAGE_ROOT", self.storage_root.path());
+            .env("WORKTREE_STORAGE_ROOT", self.storage_root.path())
+            .env("FIREFOX_SOURCE", self.repo_dir.path());
         cmd.args(args);
         Ok(cmd)
     }

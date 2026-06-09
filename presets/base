@@ -1,0 +1,17 @@
+# fxy sparse-checkout preset: base
+#
+# The full Firefox tree minus pure data that the build never reads. Safe for
+# BOTH compiling and artifact builds. These are non-cone git sparse-checkout
+# patterns: gitignore-style, evaluated in order, last match wins.
+
+# Start from the whole tree...
+/*
+
+# ...then drop the web-platform-tests payload (~159k files / ~917 MB). It
+# contains no moz.build and is never entered by the build graph; it is only
+# needed to *run* wpt, not to build the browser.
+!/testing/web-platform/tests/
+!/testing/web-platform/mozilla/tests/
+
+# Sphinx documentation sources — only consumed by `mach doc`.
+!/docs/
