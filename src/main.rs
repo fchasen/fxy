@@ -265,6 +265,27 @@ fn run_bug_list() -> Result<u8> {
     }
 }
 
+/// When fxy is invoked through the shell wrapper's command substitution
+/// (e.g., `set output (fxy-bin bug)`), our fd 1 is a pipe back to the
+/// wrapper, which will `eval` each captured line. Any subprocess we spawn
+/// with `Stdio::inherit()` writes through that pipe too — fish then tries
+/// to interpret moz-phab/mach status lines as shell commands. Redirect
+/// fd 1 to /dev/tty so the inherited child stdout bypasses the capture.
+fn redirect_stdout_to_tty_if_captured() {
+    use std::io::IsTerminal;
+    use std::os::unix::io::AsRawFd;
+
+    if std::io::stdout().is_terminal() {
+        return;
+    }
+    let Ok(tty) = std::fs::OpenOptions::new().write(true).open("/dev/tty") else {
+        return;
+    };
+    unsafe {
+        libc::dup2(tty.as_raw_fd(), libc::STDOUT_FILENO);
+    }
+}
+
 fn dispatch_simple(outcome: BrowserOutcome) -> Result<u8> {
     match outcome {
         BrowserOutcome::Cancel => Ok(0),
@@ -301,6 +322,7 @@ fn dispatch_simple(outcome: BrowserOutcome) -> Result<u8> {
             subcommand,
             args,
         } => {
+            redirect_stdout_to_tty_if_captured();
             let mut full = Vec::with_capacity(args.len() + 1);
             full.push(subcommand.to_string());
             full.extend(args);
@@ -308,10 +330,12 @@ fn dispatch_simple(outcome: BrowserOutcome) -> Result<u8> {
             Ok(u8::try_from(code).unwrap_or(1))
         }
         BrowserOutcome::RunSubmit { worktree } => {
+            redirect_stdout_to_tty_if_captured();
             let code = submit::run_submit(Some(&worktree), &[])?;
             Ok(u8::try_from(code).unwrap_or(1))
         }
         BrowserOutcome::OpenInEditor { worktree } => {
+            redirect_stdout_to_tty_if_captured();
             let code = open::open_in_editor(Some(&worktree), None, &[])?;
             Ok(u8::try_from(code).unwrap_or(1))
         }
