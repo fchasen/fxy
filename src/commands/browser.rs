@@ -35,6 +35,7 @@ use crate::commands::bug_list::{
     inner_width_for, render_bug_row,
 };
 use crate::commands::comments::{self, CommentView, format_unix_short};
+use crate::icons;
 use crate::markdown;
 use crate::phabricator::{ConduitClient, Revision, RevisionComment};
 use crate::storage_ctx::StorageCtx;
@@ -180,19 +181,20 @@ impl DetailAction {
         }
     }
 
-    /// Nerd-font glyph for the inline action strip. All glyphs are from the
-    /// FontAwesome-4 range so they render in older Nerd Font merges (the
-    /// FA5+ hammer at U+F6E3 was missing in some installs).
+    /// Glyph for the inline action strip. Nerd Font codepoints from the
+    /// FontAwesome-4 range when Nerd Fonts are detected; standard BMP
+    /// fallbacks otherwise. See [`crate::icons`].
     fn icon(self) -> &'static str {
+        let set = icons::active();
         match self {
-            DetailAction::Cd => "\u{f120}",     //  terminal
-            DetailAction::Build => "\u{f0ad}",  //  wrench
-            DetailAction::Test => "\u{f0c3}",   //  flask
-            DetailAction::Run => "\u{f04b}",    //  play
-            DetailAction::Submit => "\u{f1d8}", //  paper plane
-            DetailAction::Open => "\u{f15c}",   //  file-text
-            DetailAction::Claude => "\u{f075}", //  comment
-            DetailAction::Delete => "\u{f1f8}", //  trash
+            DetailAction::Cd => icons::action::cd(set),
+            DetailAction::Build => icons::action::build(set),
+            DetailAction::Test => icons::action::test(set),
+            DetailAction::Run => icons::action::run(set),
+            DetailAction::Submit => icons::action::submit(set),
+            DetailAction::Open => icons::action::open(set),
+            DetailAction::Claude => icons::action::claude(set),
+            DetailAction::Delete => icons::action::delete(set),
         }
     }
 }
@@ -2341,19 +2343,23 @@ fn truncate_path_start(path: &str, max_width: usize) -> String {
 /// Map a porcelain `XY` status to a Codicon glyph and color — the same
 /// icon family VS Code uses in its source-control gutter. Index status (X)
 /// wins over worktree status (Y) when both are set, since the staged
-/// intent is the more meaningful state to surface.
+/// intent is the more meaningful state to surface. Falls back to standard
+/// Unicode glyphs when Nerd Fonts aren't detected; see [`crate::icons`].
 fn uncommitted_icon(xy: [u8; 2]) -> (&'static str, Color) {
+    let set = icons::active();
     match xy {
-        [b'?', b'?'] => ("\u{eb32}", FOXY_MAGENTA), //  question
-        [b'!', b'!'] => ("\u{eadd}", Color::DarkGray), //  diff-ignored
-        [b'U', _] | [_, b'U'] | [b'D', b'D'] | [b'A', b'A'] => ("\u{eac0}", Color::Red), //  warning
-        [b'A', _] | [_, b'A'] => ("\u{eadc}", Color::Green), //  diff-added
-        [b'D', _] | [_, b'D'] => ("\u{eadf}", Color::Red),   //  diff-removed
-        [b'R', _] | [_, b'R'] => ("\u{eae0}", FOXY_ORANGE),  //  diff-renamed
-        [b'C', _] | [_, b'C'] => ("\u{ebcc}", FOXY_ORANGE),  //  copy
-        [b'T', _] | [_, b'T'] => ("\u{eb37}", Color::Yellow), //  sync
-        [b'M', _] | [_, b'M'] => ("\u{eade}", Color::Yellow), //  diff-modified
-        _ => ("\u{ea71}", Color::Gray),                       //  circle-filled (fallback)
+        [b'?', b'?'] => (icons::uncommitted::untracked(set), FOXY_MAGENTA),
+        [b'!', b'!'] => (icons::uncommitted::ignored(set), Color::DarkGray),
+        [b'U', _] | [_, b'U'] | [b'D', b'D'] | [b'A', b'A'] => {
+            (icons::uncommitted::unmerged(set), Color::Red)
+        }
+        [b'A', _] | [_, b'A'] => (icons::uncommitted::added(set), Color::Green),
+        [b'D', _] | [_, b'D'] => (icons::uncommitted::deleted(set), Color::Red),
+        [b'R', _] | [_, b'R'] => (icons::uncommitted::renamed(set), FOXY_ORANGE),
+        [b'C', _] | [_, b'C'] => (icons::uncommitted::copied(set), FOXY_ORANGE),
+        [b'T', _] | [_, b'T'] => (icons::uncommitted::type_changed(set), Color::Yellow),
+        [b'M', _] | [_, b'M'] => (icons::uncommitted::modified(set), Color::Yellow),
+        _ => (icons::uncommitted::fallback(set), Color::Gray),
     }
 }
 

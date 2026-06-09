@@ -15,6 +15,7 @@ pub use worktree::{config, git, selection, storage, traits};
 pub mod bugzilla;
 pub mod commands;
 pub mod git_create;
+pub mod icons;
 pub mod markdown;
 pub mod mozilla;
 pub mod phabricator;
