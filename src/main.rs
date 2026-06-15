@@ -17,6 +17,7 @@ use worktree::commands as wt;
 
 #[derive(Parser)]
 #[command(name = "fxy")]
+#[command(bin_name = "fxy")]
 #[command(about = "Git worktree management for Firefox development")]
 #[command(version)]
 pub struct Cli {
@@ -133,6 +134,10 @@ enum Commands {
         safe_mode: bool,
         #[arg(long)]
         force_vcs: bool,
+        /// After applying, run a full `mach build` in the new worktree,
+        /// streaming its output. Off by default — apply only.
+        #[arg(long)]
+        build: bool,
         /// Seed per-worktree `browser/branding/local/` and append
         /// `ac_add_options --with-branding=browser/branding/local` to the
         /// worktree's mozconfig so the build produces a distinctly-named
@@ -310,6 +315,7 @@ fn dispatch_simple(outcome: BrowserOutcome) -> Result<u8> {
                 no_commit: false,
                 safe_mode: false,
                 force_vcs: false,
+                build: false,
                 local_branding: false,
                 preset: default_preset(),
                 moz_phab: None,
@@ -653,6 +659,7 @@ fn run() -> Result<u8> {
             no_commit,
             safe_mode,
             force_vcs,
+            build,
             local_branding,
             preset,
             moz_phab,
@@ -686,6 +693,7 @@ fn run() -> Result<u8> {
                 no_commit,
                 safe_mode,
                 force_vcs,
+                build,
                 local_branding,
                 preset: preset.or_else(default_preset),
                 moz_phab,

@@ -22,6 +22,9 @@ pub struct PatchOptions {
     pub no_commit: bool,
     pub safe_mode: bool,
     pub force_vcs: bool,
+    /// After applying, run a full `mach build` in the new worktree, streaming
+    /// its output to the terminal. Off by default.
+    pub build: bool,
     pub moz_phab: Option<PathBuf>,
     pub extra_args: Vec<String>,
     /// Seed per-worktree `browser/branding/local/` and patch mozconfig so the
@@ -54,15 +57,19 @@ pub fn apply_patch(opts: PatchOptions) -> Result<()> {
     let worktree_path = ctx.get_worktree_path(&feature_name);
     let reused = worktree_path.exists();
 
+    let mut spinner = Spinner::start(format!("{} — fetching latest refs", revision.monogram));
+
     // Pull all branches before patching: Phabricator-recorded base commits
     // often land minutes before the diff and stale local refs make moz-phab
     // fail to resolve them with a misleading "Cinnabar extension not enabled"
     // error. Non-fatal — proceed with whatever refs we have.
     if let Err(e) = fetch_origin(&ctx.repo_path) {
-        eprintln!("⚠ git fetch failed: {:#}. Continuing with local refs.", e);
+        spinner.suspend(|| {
+            eprintln!("⚠ git fetch failed: {:#}. Continuing with local refs.", e);
+        });
     }
 
-    let mut spinner = Spinner::start(format!("{} — creating worktree", revision.monogram));
+    spinner.set(format!("{} — creating worktree", revision.monogram));
 
     if reused {
         if let Err(e) = detach_worktree_head(&worktree_path) {
@@ -124,28 +131,30 @@ pub fn apply_patch(opts: PatchOptions) -> Result<()> {
 
     match result {
         Ok((0, _)) => {
-            spinner.next(format!("{} — building", revision.monogram));
-            let build_result = run_mach_build(&worktree_path);
-            match build_result {
-                Ok((0, _)) => {
-                    spinner.finish_ok(format!(
-                        "{} — applied → {}",
-                        revision.monogram, feature_name
-                    ));
+            if opts.build {
+                spinner.next(format!("{} — building", revision.monogram));
+                match run_mach_build(&spinner, &worktree_path) {
+                    Ok(0) => {
+                        spinner.finish_ok(format!(
+                            "{} — applied + built → {}",
+                            revision.monogram, feature_name
+                        ));
+                    }
+                    Ok(code) => {
+                        spinner.finish_warn(format!(
+                            "{} — applied → {} (mach build exited {})",
+                            revision.monogram, feature_name, code
+                        ));
+                    }
+                    Err(e) => {
+                        spinner.finish_warn(format!(
+                            "{} — applied → {} (mach build did not run: {:#})",
+                            revision.monogram, feature_name, e
+                        ));
+                    }
                 }
-                Ok((code, tail)) => {
-                    spinner.finish_warn(format!(
-                        "{} — applied → {} (mach build exited {})",
-                        revision.monogram, feature_name, code
-                    ));
-                    print_tail("mach build", &tail);
-                }
-                Err(e) => {
-                    spinner.finish_warn(format!(
-                        "{} — applied → {} (mach build did not run: {:#})",
-                        revision.monogram, feature_name, e
-                    ));
-                }
+            } else {
+                spinner.finish_ok(format!("{} — applied → {}", revision.monogram, feature_name));
             }
             println!("cd {}", ui::shell_quote(&worktree_path.display().to_string()));
             Ok(())
@@ -228,25 +237,34 @@ fn rollback_worktree(feature_name: &str) {
     });
 }
 
-fn run_mach_build(worktree_path: &Path) -> Result<(i32, String)> {
+fn run_mach_build(spinner: &Spinner, worktree_path: &Path) -> Result<i32> {
     let mach_path = worktree_path.join("mach");
     if !mach_path.exists() {
         anyhow::bail!("No `mach` at {}", mach_path.display());
     }
 
-    let mut child = Command::new(&mach_path)
-        .arg("build")
-        .current_dir(worktree_path)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .with_context(|| format!("Failed to spawn {}", mach_path.display()))?;
+    spinner.suspend(|| {
+        let status = Command::new(&mach_path)
+            .arg("build")
+            .current_dir(worktree_path)
+            .stdin(Stdio::null())
+            .stdout(child_terminal_stdout())
+            .stderr(Stdio::inherit())
+            .status()
+            .with_context(|| format!("Failed to spawn {}", mach_path.display()))?;
+        Ok(status.code().unwrap_or(1))
+    })
+}
 
-    let stderr = child.stderr.take().context("Failed to capture mach stderr")?;
-    let tail = capture_tail(stderr, 50);
-    let status = child.wait().context("Failed to wait on mach build")?;
-    Ok((status.code().unwrap_or(1), tail))
+fn child_terminal_stdout() -> Stdio {
+    use std::io::IsTerminal;
+    if std::io::stdout().is_terminal() {
+        return Stdio::inherit();
+    }
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/tty")
+        .map_or_else(|_| Stdio::inherit(), Stdio::from)
 }
 
 fn run_moz_phab(
