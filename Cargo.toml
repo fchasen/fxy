@@ -14,7 +14,7 @@ name = "fxy-bin"
 path = "src/main.rs"
 
 [dependencies]
-worktree = { git = "https://github.com/cafreeman/worktree.git", rev = "3a0a6e7f61c96e47647468908119005e1e765417" }
+worktree = "0.5.1"
 libc = "0.2"
 clap = { version = "4.4", features = ["derive", "env", "color"] }
 clap_complete = "4.4"
