@@ -14,7 +14,8 @@ cargo install --path .
 ```
 
 The binary is named `fxy-bin`. Install the shell wrapper so `fxy` itself can `cd`
-in your shell (and run `mach` from a worktree root):
+in your shell (and so a bare `mach` inside a Firefox checkout runs that
+checkout's `./mach`):
 
 ```sh
 # Zsh
@@ -51,9 +52,13 @@ completions.
 - **Navigation.** `switch` and `jump` both `cd` your shell into a worktree (the
   wrapper `eval`s the binary's output). `switch` adds Foxy's id shortcuts
   (`12345`, `D12345`, `bug-12345`) and, with no argument, opens the interactive
-  browser. `mach` / `build` / `test` / `run` / `submit` / `open` / `claude`
-  resolve their target worktree from an optional leading id, else the worktree
-  containing your cwd, else the source checkout.
+  browser. `build` / `test` / `run` / `submit` / `open` / `claude` resolve their
+  target worktree from an optional leading id, else the worktree containing your
+  cwd, else the source checkout.
+- **The `mach` wrapper.** `fxy init` also defines a `mach` shell function that
+  runs the enclosing checkout's `./mach` — but only when your cwd is inside the
+  Firefox source tree or `$WORKTREE_STORAGE_ROOT`. Anywhere else it falls through
+  to the `mach` on your `$PATH`, so it never shadows `mach` in unrelated repos.
 
 ## The interactive browser
 
