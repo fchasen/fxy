@@ -96,21 +96,21 @@ impl Spinner {
     }
 
     pub fn finish_ok(self, msg: impl Into<String>) {
-        self.finish_with(format!("\x1b[32m✓\x1b[0m {}", msg.into()));
+        self.finish_with(&format!("\x1b[32m✓\x1b[0m {}", msg.into()));
     }
 
     pub fn finish_warn(self, msg: impl Into<String>) {
-        self.finish_with(format!("\x1b[2m·\x1b[0m {}", msg.into()));
+        self.finish_with(&format!("\x1b[2m·\x1b[0m {}", msg.into()));
     }
 
     pub fn finish_err(self, msg: impl Into<String>) {
-        self.finish_with(format!("\x1b[31m✗\x1b[0m {}", msg.into()));
+        self.finish_with(&format!("\x1b[31m✗\x1b[0m {}", msg.into()));
     }
 
-    fn finish_with(self, line: String) {
+    fn finish_with(self, line: &str) {
         self.bar.disable_steady_tick();
         self.bar.finish_and_clear();
-        let _ = writeln!(std::io::stderr(), "{}", line);
+        let _ = writeln!(std::io::stderr(), "{line}");
     }
 }
 

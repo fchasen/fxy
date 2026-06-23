@@ -66,13 +66,22 @@ fxy() {{
 }}
 
 mach() {{
-    local root
-    root=$(git rev-parse --show-toplevel 2>/dev/null)
-    if [ -n "$root" ] && [ -x "$root/mach" ]; then
-        (cd "$root" && ./mach "$@")
-    else
-        command mach "$@"
+    local fx_src wt_root root
+    fx_src=${{FIREFOX_SOURCE:-}}
+    if [ -z "$fx_src" ]; then
+        if [ -d "$HOME/firefox" ]; then fx_src="$HOME/firefox"; else fx_src="/firefox"; fi
     fi
+    wt_root=${{WORKTREE_STORAGE_ROOT:-$HOME/.worktrees}}
+    case "$PWD/" in
+        "$fx_src"/*|"$wt_root"/*)
+            root=$(git rev-parse --show-toplevel 2>/dev/null)
+            if [ -n "$root" ] && [ -x "$root/mach" ]; then
+                (cd "$root" && ./mach "$@")
+                return $?
+            fi
+            ;;
+    esac
+    command mach "$@"
 }}
 
 if command -v fxy-bin >/dev/null 2>&1; then
@@ -120,13 +129,22 @@ fxy() {{
 }}
 
 mach() {{
-    local root
-    root=$(git rev-parse --show-toplevel 2>/dev/null)
-    if [ -n "$root" ] && [ -x "$root/mach" ]; then
-        (cd "$root" && ./mach "$@")
-    else
-        command mach "$@"
+    local fx_src wt_root root
+    fx_src=${{FIREFOX_SOURCE:-}}
+    if [ -z "$fx_src" ]; then
+        if [ -d "$HOME/firefox" ]; then fx_src="$HOME/firefox"; else fx_src="/firefox"; fi
     fi
+    wt_root=${{WORKTREE_STORAGE_ROOT:-$HOME/.worktrees}}
+    case "$PWD/" in
+        "$fx_src"/*|"$wt_root"/*)
+            root=$(git rev-parse --show-toplevel 2>/dev/null)
+            if [ -n "$root" ] && [ -x "$root/mach" ]; then
+                (cd "$root" && ./mach "$@")
+                return $?
+            fi
+            ;;
+    esac
+    command mach "$@"
 }}
 
 if command -v fxy-bin >/dev/null 2>&1; then
@@ -195,17 +213,30 @@ function fxy
 end
 
 function mach
-    set -l root (git rev-parse --show-toplevel 2>/dev/null)
-    if test -n "$root" -a -x "$root/mach"
-        set -l prev (pwd)
-        cd "$root"
-        ./mach $argv
-        set -l rc $status
-        cd "$prev"
-        return $rc
-    else
-        command mach $argv
+    set -l fx_src $FIREFOX_SOURCE
+    if test -z "$fx_src"
+        if test -d "$HOME/firefox"
+            set fx_src "$HOME/firefox"
+        else
+            set fx_src "/firefox"
+        end
     end
+    set -l wt_root $WORKTREE_STORAGE_ROOT
+    if test -z "$wt_root"
+        set wt_root "$HOME/.worktrees"
+    end
+    if string match -q -- "$fx_src/*" "$PWD/"; or string match -q -- "$wt_root/*" "$PWD/"
+        set -l root (git rev-parse --show-toplevel 2>/dev/null)
+        if test -n "$root" -a -x "$root/mach"
+            set -l prev (pwd)
+            cd "$root"
+            ./mach $argv
+            set -l rc $status
+            cd "$prev"
+            return $rc
+        end
+    end
+    command mach $argv
 end
 
 if command -q fxy-bin

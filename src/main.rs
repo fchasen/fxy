@@ -263,7 +263,8 @@ fn run_bug_list() -> Result<u8> {
             Ok(0)
         }
         BugListAction::OpenBug(raw) => {
-            let result = bug::open_or_create_bug_worktree(&raw, false, default_preset().as_deref())?;
+            let preset = default_preset();
+            let result = bug::open_or_create_bug_worktree(&raw, false, Some(preset.as_str()))?;
             println!("cd {}", ui::shell_quote(&result.path.display().to_string()));
             Ok(0)
         }
@@ -317,7 +318,7 @@ fn dispatch_simple(outcome: BrowserOutcome) -> Result<u8> {
                 force_vcs: false,
                 build: false,
                 local_branding: false,
-                preset: default_preset(),
+                preset: Some(default_preset()),
                 moz_phab: None,
                 extra_args: Vec::new(),
             })?;
@@ -357,7 +358,8 @@ fn dispatch_simple(outcome: BrowserOutcome) -> Result<u8> {
             Ok(0)
         }
         BrowserOutcome::OpenBug(raw) => {
-            let result = bug::open_or_create_bug_worktree(&raw, false, default_preset().as_deref())?;
+            let preset = default_preset();
+            let result = bug::open_or_create_bug_worktree(&raw, false, Some(preset.as_str()))?;
             println!("cd {}", ui::shell_quote(&result.path.display().to_string()));
             Ok(0)
         }
@@ -444,12 +446,12 @@ fn split_target_worktree(mut args: Vec<String>) -> (Option<PathBuf>, Vec<String>
 /// `auto` (autodetect a preset from the Firefox source's mozconfig — see
 /// [`fxy::presets::autodetect`]). Pass `--preset full` (or `none`) to opt out
 /// of sparse. The env var is trimmed; empty is treated as unset.
-fn default_preset() -> Option<String> {
+fn default_preset() -> String {
     let configured = std::env::var("FOXY_SPARSE_PRESET")
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
-    Some(configured.unwrap_or_else(|| "auto".to_string()))
+    configured.unwrap_or_else(|| "auto".to_string())
 }
 
 /// `Commands::Bug` uses `external_subcommand`, so flags after the bug id arrive
@@ -488,7 +490,7 @@ fn parse_bug_id_args(args: &[String]) -> Result<(String, bool, Option<String>)> 
     let id = id.ok_or_else(|| {
         anyhow::anyhow!("Expected a bug id or `list`. Run `fxy bug --help`.")
     })?;
-    Ok((id, local_branding, preset.or_else(default_preset)))
+    Ok((id, local_branding, Some(preset.unwrap_or_else(default_preset))))
 }
 
 fn remove_worktree_quiet(feature: &str) -> Result<()> {
@@ -695,7 +697,7 @@ fn run() -> Result<u8> {
                 force_vcs,
                 build,
                 local_branding,
-                preset: preset.or_else(default_preset),
+                preset: Some(preset.unwrap_or_else(default_preset)),
                 moz_phab,
                 extra_args,
             })?;

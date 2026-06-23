@@ -113,6 +113,7 @@ pub fn create_worktree_with_progress(
     Ok(worktree_path)
 }
 
+#[derive(Clone, Copy)]
 enum Head<'a> {
     NewBranch(&'a str),
     AttachExisting(&'a str),

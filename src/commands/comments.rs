@@ -145,8 +145,12 @@ pub(crate) fn nick_from_login(login: &str) -> String {
 /// if the prefix doesn't look like ISO-8601.
 #[must_use]
 pub(crate) fn format_iso_short(s: &str) -> String {
-    if s.len() >= 16 && s.as_bytes().get(10) == Some(&b'T') {
-        format!("{} {}", &s[..10], &s[11..16])
+    let Some((date, time)) = s.split_once('T') else {
+        return s.to_string();
+    };
+    let hhmm: String = time.chars().take(5).collect();
+    if date.len() == 10 && hhmm.len() == 5 {
+        format!("{date} {hhmm}")
     } else {
         s.to_string()
     }
@@ -198,6 +202,11 @@ mod tests {
     fn iso_short_passes_through_non_iso() {
         assert_eq!(format_iso_short("abc"), "abc");
         assert_eq!(format_iso_short(""), "");
+    }
+
+    #[test]
+    fn iso_short_multibyte_does_not_panic() {
+        assert_eq!(format_iso_short("2026-01-15T12:3é"), "2026-01-15T12:3é");
     }
 
     #[test]

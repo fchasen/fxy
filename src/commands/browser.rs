@@ -424,12 +424,10 @@ impl ListItem<'_> {
     fn primary_style(&self, selected: bool) -> Style {
         let base = match self {
             ListItem::Worktree(row) => {
-                if !row.exists {
-                    Style::default().fg(Color::DarkGray)
-                } else if row.is_root {
+                if row.exists {
                     Style::default().fg(Color::White)
                 } else {
-                    Style::default().fg(Color::White)
+                    Style::default().fg(Color::DarkGray)
                 }
             }
             ListItem::Revision { .. } => Style::default()
@@ -1765,7 +1763,7 @@ fn decorate_with_actions(
         return line;
     }
     let strip_width = action_strip_width(&actions);
-    let left_width: usize = line.spans.iter().map(|s| s.width()).sum();
+    let left_width: usize = line.spans.iter().map(Span::width).sum();
     // Need at least one space separator between the row content and the
     // action strip — bail out if the pane is too narrow.
     if left_width + 1 + strip_width > content_width {
